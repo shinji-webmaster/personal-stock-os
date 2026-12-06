@@ -19,11 +19,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Google の設定値は .env.production（公開してよい値のみ）から読む
       - run: npm run build
-        env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          VITE_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY }}
-          VITE_GOOGLE_APP_ID: ${{ vars.GOOGLE_APP_ID }}
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:

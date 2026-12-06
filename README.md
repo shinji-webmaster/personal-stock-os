@@ -24,6 +24,6 @@ npm run build    # dist/ に静的ファイル
 2. OAuth 同意画面を作成（外部、スコープは `drive.file` のみ、プライバシーポリシー URL に `privacy.html`）。
 3. 認証情報で「OAuth クライアント ID（ウェブアプリケーション）」を作り、承認済み JavaScript 生成元に公開 URL を登録。
 4. API キーを作成（HTTP リファラーで公開 URL に制限）。
-5. GitHub リポジトリの Settings → Secrets and variables → Actions → Variables に `GOOGLE_CLIENT_ID`、`GOOGLE_API_KEY`、`GOOGLE_APP_ID`（プロジェクト番号）を登録。
+5. `.env.production` にクライアント ID、API キー、プロジェクト番号（いずれも公開してよい値）を書いてコミットする。
 
 `drive.file` は Google の分類で非機密スコープのため、公開時の審査はブランド確認（アプリ名・ロゴ・ドメイン・プライバシーポリシー）が中心になる見込み。
