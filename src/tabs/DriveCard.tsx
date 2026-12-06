@@ -1,3 +1,4 @@
+import { syncFailures } from '../useStock';
 import { useState } from 'react';
 import { driveConfigured, invite, pickerConfigured } from '../drive';
 import type { SyncApi } from '../useStock';
@@ -34,7 +35,7 @@ export function DriveCard({ sync }: { sync: SyncApi }) {
         <>
           <p>
             <span className={`pill ${sync.status === 'ok' ? 'ok' : sync.status === 'error' ? 'out' : 'low'}`}>{LABEL[sync.status]}</span>{' '}
-            <span className="hint">{st.ownedByMe ? '自分のドライブ' : '家族のドライブ（共有）'}{sync.lastSynced && ` ・最終同期 ${fmtDate(sync.lastSynced)}`}</span>
+            <span className="hint">{st.ownedByMe ? '自分のドライブ' : '家族のドライブ（共有）'}{sync.lastSynced && ` ・最終同期 ${fmtDate(sync.lastSynced)}`}{syncFailures() > 0 && ` ・同期の失敗 ${syncFailures()} 回`}</span>
           </p>
           <div className="actions left">
             {sync.status === 'needLogin' ? (

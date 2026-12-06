@@ -53,8 +53,10 @@ export type HistoryEntry = {
   price?: number;
   note?: string;
   at: string;
-  /** 記録した人（家族共有時。Google アカウントの名前） */
+  /** 購入完了（記録）した人。家族共有時の Google アカウントの名前 */
   by?: string;
+  /** 買い物リストでチェックした人（購入完了した人と違うことがある） */
+  checkedBy?: string;
   /** 更新した日時（同期で新しい方を採用するため） */
   updatedAt?: string;
   /** 利用者が手で修正した */
@@ -343,7 +345,7 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
   for (const s of done) {
     const dec: StockDecision = s.itemId ? { action: 'link', itemId: s.itemId } : decisions[s.id] ?? defaultDecision(items, s);
     if (dec.action === 'skip') {
-      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: when, by: s.checkedBy ?? actor });
+      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: when, by: actor, checkedBy: s.checkedBy });
       continue;
     }
     let item = dec.action === 'link' ? items.find((i) => i.id === dec.itemId) : undefined;
@@ -363,7 +365,8 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
       shopId: s.shopId,
       price: s.price,
       at: when,
-      by: s.checkedBy ?? actor,
+      by: actor,
+      checkedBy: s.checkedBy,
     });
   }
   return touch({
@@ -416,7 +419,25 @@ function mergeList<T extends { id: string }>(a: T[], b: T[], dead: Map<string, s
  * 家族の別端末で更新されたデータと手元のデータを合わせる。
  * 品目・買い物行は新しく更新した方を採用、履歴は両方を残す、削除は削除記録で反映。
  */
-export function mergeData(local: StockData, remote: StockData): StockData {
+/**
+ * 数量だけは「足し算」で合わせる（3方向マージ）。
+ * 前回同期した時点(base)から、手元と家族の両方が同じ品目の数を変えていたら、両方の増減を足す。
+ * 例: base 2本 → 手元で+1(3本)、家族も+1(3本) → 4本。後勝ちだと3本になり1本消える。
+ */
+function mergeCounts(merged: Item[], local: StockData, remote: StockData, base?: StockData): Item[] {
+  if (!base) return merged;
+  const L = new Map(local.items.map((i) => [i.id, i]));
+  const R = new Map(remote.items.map((i) => [i.id, i]));
+  const B = new Map(base.items.map((i) => [i.id, i]));
+  return merged.map((i) => {
+    const l = L.get(i.id), r = R.get(i.id), b = B.get(i.id);
+    if (!l || !r || !b || isRough(i) || isRough(l) || isRough(r) || isRough(b)) return i;
+    if (l.quantity === b.quantity || r.quantity === b.quantity) return i; // 片方しか変えていない → 後勝ちで正しい
+    return { ...i, quantity: Math.max(0, b.quantity + (l.quantity - b.quantity) + (r.quantity - b.quantity)) };
+  });
+}
+
+export function mergeData(local: StockData, remote: StockData, base?: StockData): StockData {
   const dead = new Map<string, string>();
   for (const t of [...local.tombstones, ...remote.tombstones]) {
     if (!dead.has(t.id) || t.at > dead.get(t.id)!) dead.set(t.id, t.at);
@@ -426,7 +447,7 @@ export function mergeData(local: StockData, remote: StockData): StockData {
   return {
     schemaVersion: SCHEMA_VERSION,
     updatedAt: local.updatedAt > remote.updatedAt ? local.updatedAt : remote.updatedAt,
-    items: mergeList(local.items, remote.items, dead),
+    items: mergeCounts(mergeList(local.items, remote.items, dead), local, remote, base),
     shoppingList: mergeList(local.shoppingList, remote.shoppingList, dead),
     history,
     shops: mergeList(local.shops, remote.shops, dead),

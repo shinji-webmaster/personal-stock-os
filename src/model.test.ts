@@ -336,7 +336,7 @@ describe('予測の品目ごとの補正', () => {
 
 import { setActor, updateShopping } from './model';
 describe('誰が買ったか', () => {
-  it('チェックした人が購入履歴に残る（操作は増えない）', () => {
+  it('チェックした人と購入完了した人を分けて残す', () => {
     let d = tpl(emptyData());
     d = ats(d, d.items[0].id);
     setActor('しんじ');
@@ -345,6 +345,22 @@ describe('誰が買ったか', () => {
     const out = cp(d);
     setActor(undefined);
     expect(d.shoppingList[0].checkedBy).toBe('しんじ');
-    expect(out.history[0].by).toBe('しんじ');
+    expect(out.history[0].checkedBy).toBe('しんじ');
+    expect(out.history[0].by).toBe('はなこ');
+  });
+});
+
+describe('同じ品目を2人で同時に増減', () => {
+  it('両方の増減が足し合わされる（後勝ちで1つ消えない）', () => {
+    const base = tpl(emptyData());
+    const milk = base.items.find((i) => i.name === '牛乳')!;
+    const set = (d: typeof base, q: number, t: string) => ({ ...d, items: d.items.map((i) => (i.id === milk.id ? { ...i, quantity: q, updatedAt: t } : i)) });
+    const b = set(base, 2, '2026-12-01T00:00:00Z');
+    const local = set(b, 3, '2026-12-02T00:00:01Z'); // 自分 +1
+    const remote = set(b, 1, '2026-12-02T00:00:00Z'); // 家族 -1
+    expect(merge2(local, remote, b).items.find((i) => i.id === milk.id)!.quantity).toBe(2);
+    expect(merge2(set(b, 4, 'z'), set(b, 3, 'y'), b).items.find((i) => i.id === milk.id)!.quantity).toBe(5);
+    // 片方だけ変えたときは普通に後勝ち
+    expect(merge2(b, set(b, 7, 'z'), b).items.find((i) => i.id === milk.id)!.quantity).toBe(7);
   });
 });

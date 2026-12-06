@@ -42,7 +42,7 @@ export function HistoryTab({ data, update }: TabProps) {
                   <span className="name">{h.itemName}</span>
                   <span className={`chg ${h.change > 0 ? 'plus' : 'minus'}`}>{h.change > 0 ? '＋' : '−'}{fmtNum(Math.abs(h.change))}{unit(h)}</span>
                   <span className="sub">
-                    {REASON_LABEL[h.reason]}{!h.itemId ? '（在庫外）' : ''}{shopName(h.shopId) ? ` ・${shopName(h.shopId)}` : ''}{h.by ? ` ・${h.by}` : ''} {yen(h.price)}
+                    {REASON_LABEL[h.reason]}{!h.itemId ? '（在庫外）' : ''}{shopName(h.shopId) ? ` ・${shopName(h.shopId)}` : ''}{h.by ? ` ・${h.by}` : ''}{h.checkedBy && h.checkedBy !== h.by ? `（カゴ: ${h.checkedBy}）` : ''} {yen(h.price)}
                     {h.note ? ` ・${h.note}` : ''}{h.edited ? ' ・修正済み' : ''}
                   </span>
                 </button>
