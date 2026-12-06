@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FilterBar } from './FilterBar';
 import {
   addShortMatchingToShopping, addTag, addToShopping, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
-  isRough, level, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
+  isRough, level, searchItem, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
 
@@ -23,8 +23,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
   const [filter, setFilter] = useState<Filter>({});
 
   const sorted = useMemo(() => {
-    const q = query.trim();
-    const list = data.items.filter((i) => (!q || i.name.includes(q)) && matchItem(i, filter));
+    const list = data.items.filter((i) => searchItem(i, query, data.tags) && matchItem(i, filter));
     return sortItems(list, sort, data);
   }, [data, sort, query, filter]);
 
@@ -46,7 +45,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
     <section>
       <header className="page-head">
         <h1>在庫</h1>
-        <input className="search" placeholder="品名で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="search" placeholder="品名・よみ・メモで探す" value={query} onChange={(e) => setQuery(e.target.value)} />
       </header>
 
       <div className="chips" role="tablist" aria-label="並び替え">
@@ -144,7 +143,10 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
   return (
     <Sheet title={isNew ? '品目を追加' : '品目を編集'} onClose={onClose}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="例: 牛乳" required /></label>
+        <div className="two name-row">
+          <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="例: 粗塩" required /></label>
+          <label>よみ（検索用・任意）<input value={f.reading ?? ''} onChange={(e) => setF({ ...f, reading: e.target.value || undefined })} placeholder="例: あらじお" /></label>
+        </div>
         <div className="seg" role="radiogroup" aria-label="管理のしかた">
           <button type="button" role="radio" aria-checked={!isRough(f)} className={!isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'count', quantity: isRough(f) ? 0 : f.quantity })}>数で管理</button>
           <button type="button" role="radio" aria-checked={isRough(f)} className={isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'rough', quantity: ROUGH.ok })}>ざっくり管理</button>

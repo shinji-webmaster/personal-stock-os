@@ -4,6 +4,8 @@ export const SCHEMA_VERSION = 1;
 export type Item = {
   id: string;
   name: string;
+  /** 読み（検索・名前順用。任意） */
+  reading?: string;
   quantity: number;
   unit: string;
   threshold: number; // これを下回ったら買う（ざっくり管理では使わない）
@@ -120,7 +122,7 @@ export function fillRatio(i: Item): number {
 }
 
 export function sortItems(items: Item[], mode: SortMode, data: Pick<StockData, 'categories' | 'shops'>): Item[] {
-  const byName = (a: Item, b: Item) => a.name.localeCompare(b.name, 'ja');
+  const byName = (a: Item, b: Item) => normalize(a.reading || a.name).localeCompare(normalize(b.reading || b.name), 'ja');
   const byShortage = (a: Item, b: Item) =>
     levelRank[level(a)] - levelRank[level(b)] || shortage(b) - shortage(a) || byName(a, b);
   const catOrder = (id?: string) => data.categories.find((c) => c.id === id)?.order ?? 999;
@@ -459,6 +461,7 @@ export const TEMPLATE_PREVIEW = TEMPLATE.map((t) => t[0]);
 export function applyTemplate(d: StockData): StockData {
   let data: StockData = { ...d, categories: TEMPLATE_CATEGORIES };
   const t = now();
+  const READINGS: Record<string, string> = {"お米": "おこめ", "牛乳": "ぎゅうにゅう", "卵": "たまご", "食パン": "しょくぱん", "砂糖": "さとう", "塩": "しお", "サラダ油": "さらだあぶら", "食器用洗剤": "しょっきようせんざい", "洗濯用洗剤": "せんたくようせんざい", "ゴミ袋": "ごみぶくろ", "歯みがき粉": "はみがきこ", "日焼け止め": "ひやけどめ", "虫よけ": "むしよけ"};
   for (const [name, unit, threshold, cat, tags, rough] of TEMPLATE) {
     const tagIds: string[] = [];
     for (const tn of tags ?? []) {
@@ -466,7 +469,7 @@ export function applyTemplate(d: StockData): StockData {
       data = r.data;
       tagIds.push(r.id);
     }
-    data = { ...data, items: [...data.items, { id: newId(), name, quantity: rough ? ROUGH.ok : 0, unit, threshold, categoryId: cat, tagIds, mode: rough ? 'rough' : 'count', updatedAt: t }] };
+    data = { ...data, items: [...data.items, { id: newId(), name, reading: READINGS[name], quantity: rough ? ROUGH.ok : 0, unit, threshold, categoryId: cat, tagIds, mode: rough ? 'rough' : 'count', updatedAt: t }] };
   }
   return touch({ ...data, setupDone: true });
 }
@@ -474,3 +477,20 @@ export const finishSetup = (d: StockData): StockData => touch({ ...d, setupDone:
 
 /** メモ内の URL を取り出す（購入ページなどを開けるように） */
 export const urlsIn = (text?: string) => (text?.match(/https?:\/\/[^\s]+/g) ?? []).slice(0, 3);
+
+/** 検索用の正規化: 全角半角・大文字小文字をそろえ、カタカナをひらがなに */
+export function normalize(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, '');
+}
+
+/** 品名・読み・メモ・タグ名のどれかに含まれれば一致 */
+export function searchItem(i: Item, query: string, tags: Tag[] = []): boolean {
+  const q = normalize(query);
+  if (!q) return true;
+  const tagNames = (i.tagIds ?? []).map((t) => tags.find((x) => x.id === t)?.name ?? '');
+  return [i.name, i.reading ?? '', i.memo ?? '', ...tagNames].some((f) => normalize(f).includes(q));
+}

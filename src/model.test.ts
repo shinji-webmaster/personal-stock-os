@@ -179,3 +179,19 @@ describe('ざっくり管理', () => {
     expect(urlsIn('いつもの https://example.com/a?b=1 これ')).toEqual(['https://example.com/a?b=1']);
   });
 });
+
+import { normalize, searchItem } from './model';
+
+describe('検索', () => {
+  it('カタカナ/ひらがな・全角半角を区別せず、よみ・メモ・タグでも見つかる', () => {
+    expect(normalize('ｵﾘｰﾌﾞ ｵｲﾙ')).toBe(normalize('おりーぶおいる'));
+    const salt = item({ name: '粗塩', reading: 'あらじお', memo: '赤穂の', tagIds: ['t1'] });
+    expect(searchItem(salt, '塩')).toBe(true);
+    expect(searchItem(salt, 'じお')).toBe(true);
+    expect(searchItem(salt, 'アラジオ')).toBe(true);
+    expect(searchItem(salt, '赤穂')).toBe(true);
+    expect(searchItem(salt, 'まとめ', [{ id: 't1', name: 'まとめ買い' }])).toBe(true);
+    expect(searchItem(salt, 'さとう')).toBe(false);
+    expect(searchItem(item({ name: 'オリーブオイル' }), 'おりーぶ')).toBe(true);
+  });
+});
