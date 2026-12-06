@@ -226,3 +226,5 @@ button.row.hist { width: 100%; text-align: left; cursor: pointer; font: inherit;
 .ai-card { border: 2px solid var(--accent); }
 .ai-card p { margin: .2rem 0 .6rem; }
 .ai-entry { margin: 0 0 .6rem; }
+.ai-open { display: flex; gap: .5rem; flex-wrap: wrap; }
+.ai-open .btn { text-decoration: none; color: var(--ink); border-color: var(--accent); }

@@ -27,6 +27,12 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+const APPS = [
+  { name: 'ChatGPT', url: (p: string) => `https://chatgpt.com/?q=${encodeURIComponent(p)}` },
+  { name: 'Claude', url: (p: string) => `https://claude.ai/new?q=${encodeURIComponent(p)}` },
+  { name: 'Gemini', url: () => 'https://gemini.google.com/app' },
+];
+
 export function AiSheet({ data, update, initial, onClose, onDone }: {
   data: StockData; update: (fn: (d: StockData) => StockData) => void; initial?: AiKind; onClose: () => void; onDone?: (k: AiKind) => void;
 }) {
@@ -130,9 +136,16 @@ export function AiSheet({ data, update, initial, onClose, onDone }: {
       </div>
       <ol className="ai-steps">
         <li>
-          <b>指示文をコピー</b>
+          <b>AIを開く</b>
           <p className="hint">{GUIDE[kind]}</p>
-          <button className="btn primary" onClick={async () => setCopied(await copyText(prompt))}>{copied ? '✓ コピーしました' : '指示文をコピー'}</button>
+          <div className="ai-open">
+            {APPS.map((a) => (
+              <a key={a.name} className="btn" href={a.url(prompt)} target="_blank" rel="noopener noreferrer"
+                onClick={() => { void copyText(prompt).then(setCopied); }}>{a.name}で開く</a>
+            ))}
+          </div>
+          <p className="hint">指示文は入った状態で開きます（Geminiなどは貼り付けてください。コピー済みです）。開いたら写真を添えて送信します。</p>
+          <button className="btn small" onClick={async () => setCopied(await copyText(prompt))}>{copied ? '✓ 指示文をコピーしました' : '指示文だけコピー（ほかのAIを使う）'}</button>
           <details><summary className="hint">指示文の中身を見る</summary><pre className="ai-prompt">{prompt}</pre></details>
         </li>
         <li>
