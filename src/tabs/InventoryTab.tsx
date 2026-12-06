@@ -1,0 +1,175 @@
+import { useMemo, useState } from 'react';
+import {
+  addAllShortToShopping, addToShopping, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
+  level, newId, shortage, sortItems, upsertItem, type Item, type SortMode,
+} from '../model';
+import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
+
+const SORTS: { id: SortMode; label: string }[] = [
+  { id: 'shortage', label: '足りない順' },
+  { id: 'category', label: 'カテゴリ' },
+  { id: 'shop', label: 'よく買う店' },
+  { id: 'name', label: '名前' },
+];
+
+const LEVEL_LABEL = { out: 'なし', low: '少ない', ok: '十分' } as const;
+
+export function InventoryTab({ data, update, goShopping }: TabProps & { goShopping: () => void }) {
+  const [sort, setSort] = useState<SortMode>('shortage');
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Item | null>(null);
+
+  const sorted = useMemo(() => {
+    const q = query.trim();
+    const list = q ? data.items.filter((i) => i.name.includes(q)) : data.items;
+    return sortItems(list, sort, data);
+  }, [data, sort, query]);
+
+  const groupKey = (i: Item) =>
+    sort === 'category'
+      ? data.categories.find((c) => c.id === i.categoryId)?.name ?? '未分類'
+      : sort === 'shop'
+        ? data.shops.find((s) => s.id === i.preferredShopId)?.name ?? '店の指定なし'
+        : sort === 'shortage'
+          ? level(i) === 'ok' ? '足りている' : '買い足しが必要'
+          : '';
+
+  const shortItems = data.items.filter((i) => level(i) !== 'ok');
+  const inList = new Set(data.shoppingList.map((s) => s.itemId));
+  const notInList = shortItems.filter((i) => !inList.has(i.id)).length;
+
+  let lastGroup = '';
+  return (
+    <section>
+      <header className="page-head">
+        <h1>在庫</h1>
+        <input className="search" placeholder="品名で探す" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </header>
+
+      <div className="chips" role="tablist" aria-label="並び替え">
+        {SORTS.map((s) => (
+          <button key={s.id} role="tab" aria-selected={sort === s.id} className={`chip ${sort === s.id ? 'on' : ''}`} onClick={() => setSort(s.id)}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {notInList > 0 && (
+        <div className="callout">
+          <span>買い足しが必要な品目が <b>{notInList}</b> 件あります</span>
+          <button className="btn small" onClick={() => { update(addAllShortToShopping); goShopping(); }}>まとめて買い物リストへ</button>
+        </div>
+      )}
+
+      {data.items.length === 0 ? (
+        <div className="empty">
+          <p>まだ品目がありません。</p>
+          <p>右下の「＋」から、家にある物を登録してください。</p>
+        </div>
+      ) : (
+        <ul className="list">
+          {sorted.map((i) => {
+            const g = groupKey(i);
+            const head = g && g !== lastGroup ? <li className="group" key={`g-${g}`}>{g}</li> : null;
+            lastGroup = g;
+            const lv = level(i);
+            return [
+              head,
+              <li key={i.id} className={`row lv-${lv}`}>
+                <button className="row-main" onClick={() => setEditing(i)}>
+                  <span className="name">{i.name}</span>
+                  <span className="gauge" aria-hidden><span style={{ width: `${fillRatio(i) * 100}%` }} /></span>
+                  <span className="sub">
+                    <span className={`pill ${lv}`}>{LEVEL_LABEL[lv]}</span>
+                    {i.threshold > 0 && <> 目安 {fmtNum(i.threshold)}{i.unit}</>}
+                    {shortage(i) > 0 && <> ・あと {fmtNum(shortage(i))}{i.unit}</>}
+                    {inList.has(i.id) && <> ・🛒済</>}
+                  </span>
+                </button>
+                <div className="stepper">
+                  <button aria-label={`${i.name}を1減らす`} onClick={() => update((d) => changeQuantity(d, i.id, -1))}>−</button>
+                  <span className="qty">{fmtNum(i.quantity)}<small>{i.unit}</small></span>
+                  <button aria-label={`${i.name}を1増やす`} onClick={() => update((d) => changeQuantity(d, i.id, 1))}>＋</button>
+                </div>
+              </li>,
+            ];
+          })}
+        </ul>
+      )}
+
+      <button className="fab" aria-label="品目を追加" onClick={() => setEditing({ id: '', name: '', quantity: 1, unit: '個', threshold: 1, updatedAt: '' })}>＋</button>
+
+      {editing && (
+        <ItemSheet
+          key={editing.id || 'new'}
+          item={editing}
+          tab={{ data, update }}
+          inList={inList.has(editing.id)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Item; tab: TabProps; inList: boolean; onClose: () => void }) {
+  const [f, setF] = useState<Item>(item);
+  const isNew = !item.id;
+  const shopName = (id?: string) => data.shops.find((s) => s.id === id)?.name;
+  const last = isNew ? undefined : lastShopId(data.history, item.id);
+  const price = isNew ? undefined : lastPrice(data.history, item.id);
+  const recent = data.history.filter((h) => h.itemId === item.id && h.reason === 'purchase').slice(0, 5);
+
+  const save = () => {
+    if (!f.name.trim()) return;
+    update((d) => upsertItem(d, { ...f, id: f.id || newId(), name: f.name.trim() }));
+    onClose();
+  };
+
+  return (
+    <Sheet title={isNew ? '品目を追加' : '品目を編集'} onClose={onClose}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="例: 牛乳" required /></label>
+        <div className="two">
+          <label>今ある数<input type="number" inputMode="decimal" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: Number(e.target.value) })} /></label>
+          <label>単位
+            <input list="units" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} />
+            <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
+          </label>
+        </div>
+        <label>これを下回ったら買う<input type="number" inputMode="decimal" min={0} step="any" value={f.threshold} onChange={(e) => setF({ ...f, threshold: Number(e.target.value) })} /></label>
+        <div className="two">
+          <label>カテゴリ
+            <select value={f.categoryId ?? ''} onChange={(e) => setF({ ...f, categoryId: e.target.value || undefined })}>
+              <option value="">未分類</option>
+              {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label>よく買う店<ShopSelect data={data} value={f.preferredShopId} onChange={(v) => setF({ ...f, preferredShopId: v })} /></label>
+        </div>
+        <label>メモ<input value={f.memo ?? ''} onChange={(e) => setF({ ...f, memo: e.target.value })} placeholder="銘柄やサイズなど" /></label>
+
+        {!isNew && (last || price != null) && (
+          <p className="hint">前回: {shopName(last) ?? '店不明'} {yen(price)}</p>
+        )}
+        {recent.length > 0 && (
+          <ul className="mini-history">
+            {recent.map((h) => (
+              <li key={h.id}>{h.at.slice(0, 10)} ＋{fmtNum(h.change)}{item.unit} {shopName(h.shopId) ?? ''} {yen(h.price)}</li>
+            ))}
+          </ul>
+        )}
+
+        <div className="actions">
+          {!isNew && (
+            <button type="button" className="btn danger ghost" onClick={() => { if (confirm(`「${item.name}」を削除しますか？`)) { update((d) => deleteItem(d, item.id)); onClose(); } }}>削除</button>
+          )}
+          {!isNew && !inList && (
+            <button type="button" className="btn ghost" onClick={() => { update((d) => addToShopping(d, item.id)); onClose(); }}>買い物リストへ</button>
+          )}
+          <button type="submit" className="btn primary">保存</button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
