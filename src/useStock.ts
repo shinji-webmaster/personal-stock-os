@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyData, mergeData, type StockData } from './model';
+import { emptyData, mergeData, setActor, type StockData } from './model';
 import { localStorageBackend } from './storage';
 import * as drive from './drive';
 
@@ -15,6 +15,7 @@ export function useStock() {
 
   const dataRef = useRef(data);
   const stateRef = useRef(driveState);
+  setActor(driveState?.name);
   const dirty = useRef(false);
   const busy = useRef(false);
   const loaded = useRef(false);
@@ -36,6 +37,7 @@ export function useStock() {
 
   const setDS = useCallback((s: drive.DriveState | null) => {
     stateRef.current = s;
+    setActor(s?.name);
     drive.saveDriveState(s);
     setDriveState(s);
   }, []);
@@ -109,10 +111,10 @@ export function useStock() {
         const merged = mergeData(dataRef.current, await drive.download(found.id));
         apply(merged);
         const up = await drive.upload(found.id, merged);
-        setDS({ fileId: found.id, version: up.version, ownedByMe: true });
+        setDS({ fileId: found.id, version: up.version, ownedByMe: true, name: await drive.myName() });
       } else {
         const made = await drive.createFile(dataRef.current);
-        setDS({ fileId: made.id, version: made.version, ownedByMe: true });
+        setDS({ fileId: made.id, version: made.version, ownedByMe: true, name: await drive.myName() });
       }
       dirty.current = false;
       setStatus('ok');
@@ -133,7 +135,7 @@ export function useStock() {
       const merged = mergeData(dataRef.current, await drive.download(id));
       apply(merged);
       const up = await drive.upload(id, merged);
-      setDS({ fileId: id, version: up.version, ownedByMe: false });
+      setDS({ fileId: id, version: up.version, ownedByMe: false, name: await drive.myName() });
       dirty.current = false;
       setStatus('ok');
       setSyncError('');
@@ -147,12 +149,14 @@ export function useStock() {
   const relogin = useCallback(async () => {
     try {
       await drive.signIn();
+      const st = stateRef.current;
+      if (st && !st.name) setDS({ ...st, name: await drive.myName() });
       await sync();
     } catch (e) {
       setStatus('error');
       setSyncError((e as Error).message);
     }
-  }, [sync]);
+  }, [sync, setDS]);
 
   const disconnect = useCallback(() => {
     drive.signOut();

@@ -333,3 +333,18 @@ describe('予測の品目ごとの補正', () => {
     expect(predict(item, s.history, today)!.expectedDays).toBeCloseTo(11.5);
   });
 });
+
+import { setActor, updateShopping } from './model';
+describe('誰が買ったか', () => {
+  it('チェックした人が購入履歴に残る（操作は増えない）', () => {
+    let d = tpl(emptyData());
+    d = ats(d, d.items[0].id);
+    setActor('しんじ');
+    d = updateShopping(d, { ...d.shoppingList[0], checked: true });
+    setActor('はなこ');
+    const out = cp(d);
+    setActor(undefined);
+    expect(d.shoppingList[0].checkedBy).toBe('しんじ');
+    expect(out.history[0].by).toBe('しんじ');
+  });
+});

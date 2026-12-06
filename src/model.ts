@@ -34,6 +34,8 @@ export type ShoppingEntry = {
   price?: number;
   addedAt: string;
   updatedAt?: string;
+  /** チェックした人（家族共有時。Google アカウントの名前） */
+  checkedBy?: string;
 };
 
 export type HistoryReason = 'purchase' | 'use' | 'adjust' | 'loss';
@@ -51,6 +53,8 @@ export type HistoryEntry = {
   price?: number;
   note?: string;
   at: string;
+  /** 記録した人（家族共有時。Google アカウントの名前） */
+  by?: string;
   /** 更新した日時（同期で新しい方を採用するため） */
   updatedAt?: string;
   /** 利用者が手で修正した */
@@ -280,8 +284,16 @@ export function addFreeShopping(d: StockData, name: string, quantity: number, un
   });
 }
 
+// 操作した人。家族共有でログインしているときだけ入る（操作は増やさない）
+let actor: string | undefined;
+export const setActor = (name?: string) => { actor = name || undefined; };
+
 export function updateShopping(d: StockData, entry: ShoppingEntry): StockData {
-  return touch({ ...d, shoppingList: d.shoppingList.map((s) => (s.id === entry.id ? { ...entry, updatedAt: now() } : s)) });
+  return touch({ ...d, shoppingList: d.shoppingList.map((s) => {
+    if (s.id !== entry.id) return s;
+    const checkedBy = entry.checked ? (s.checked ? s.checkedBy : actor) : undefined;
+    return { ...entry, checkedBy, updatedAt: now() };
+  }) });
 }
 
 export function removeShopping(d: StockData, entryId: string): StockData {
@@ -331,7 +343,7 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
   for (const s of done) {
     const dec: StockDecision = s.itemId ? { action: 'link', itemId: s.itemId } : decisions[s.id] ?? defaultDecision(items, s);
     if (dec.action === 'skip') {
-      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: when });
+      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: when, by: s.checkedBy ?? actor });
       continue;
     }
     let item = dec.action === 'link' ? items.find((i) => i.id === dec.itemId) : undefined;
@@ -351,6 +363,7 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
       shopId: s.shopId,
       price: s.price,
       at: when,
+      by: s.checkedBy ?? actor,
     });
   }
   return touch({

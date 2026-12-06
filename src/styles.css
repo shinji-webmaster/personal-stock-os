@@ -265,3 +265,5 @@ button.row.hist { width: 100%; text-align: left; cursor: pointer; font: inherit;
 .soon .btn.small { padding: .35rem .55rem; }
 .soon-name { font-size: .98rem; }
 .soon-name, .soon-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.by-badge { font-size: .72rem; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: .05rem .45rem; white-space: nowrap; }
+.list-card .by { color: var(--accent); font-size: .75rem; }

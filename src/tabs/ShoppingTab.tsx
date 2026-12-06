@@ -69,6 +69,7 @@ export function ShoppingTab({ data, update }: TabProps) {
                     <input type="checkbox" checked={s.checked} onChange={(e) => set(s, { checked: e.target.checked })} aria-label={`${s.name}をカゴに入れた`} />
                     <span className="name">{s.name}</span>
                     {!s.itemId && <span className="free-badge">メモ</span>}
+                    {s.checked && s.checkedBy && <span className="by-badge">✓ {s.checkedBy}</span>}
                   </label>
                   <div className="shop-fields">
                     <span className="stepper small">

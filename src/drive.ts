@@ -14,7 +14,7 @@ const STATE_KEY = 'personal-stock-os/drive';
 export const driveConfigured = Boolean(CLIENT_ID);
 export const pickerConfigured = Boolean(CLIENT_ID && API_KEY && APP_ID);
 
-export type DriveState = { fileId: string; version: string; ownedByMe: boolean; email?: string };
+export type DriveState = { fileId: string; version: string; ownedByMe: boolean; email?: string; name?: string };
 
 export function loadDriveState(): DriveState | null {
   try {
@@ -107,6 +107,16 @@ export async function findOwnFile(): Promise<Meta | null> {
   const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false and 'me' in owners`);
   const r = await call(`${API}/files?q=${q}&spaces=drive&fields=files(${META})&orderBy=modifiedTime desc`);
   return ((await r.json()).files as Meta[])[0] ?? null;
+}
+
+/** ログイン中の人の表示名（「誰が買ったか」の記録用） */
+export async function myName(): Promise<string | undefined> {
+  try {
+    const u = (await (await call(`${API}/about?fields=user(displayName)`)).json()).user as { displayName?: string };
+    return u?.displayName?.split(/\s+/)[0] || u?.displayName;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function getMeta(fileId: string): Promise<Meta> {

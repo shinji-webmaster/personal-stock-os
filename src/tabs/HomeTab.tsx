@@ -38,7 +38,7 @@ export function HomeTab({ data, update, go }: TabProps & { go: (t: 'inventory' |
         ) : (
           <ul className="simple">
             {list.slice(0, 4).map((x) => (
-              <li key={x.id}><span className={x.checked ? 'done' : ''}>{x.name}</span><span className="right">{shopName(x.shopId) ? <span className="shop-badge">{shopName(x.shopId)}</span> : null}</span></li>
+              <li key={x.id}><span className={x.checked ? 'done' : ''}>{x.name}{x.checked && x.checkedBy ? <small className="by"> ✓{x.checkedBy}</small> : null}</span><span className="right">{shopName(x.shopId) ? <span className="shop-badge">{shopName(x.shopId)}</span> : null}</span></li>
             ))}
             {list.length > 4 && <li className="hint">ほか {list.length - 4} 品</li>}
           </ul>
