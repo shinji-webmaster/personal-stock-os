@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { addFreeShopping, addShortMatchingToShopping, completePurchase, isEmptyFilter, level, matchItem, matchShopping, removeShopping, updateShopping, type Filter, type ShoppingEntry } from '../model';
+import { addFreeShopping, addShortMatchingToShopping, addToShopping, completePurchase, defaultDecision, findCandidates, needsDecision, type StockDecision, isEmptyFilter, level, matchItem, matchShopping, removeShopping, updateShopping, type Filter, type ShoppingEntry } from '../model';
 import { FilterBar } from './FilterBar';
-import { fmtNum, ShopSelect, type TabProps } from './common';
+import { fmtNum, Sheet, ShopSelect, type TabProps } from './common';
 
 export function ShoppingTab({ data, update }: TabProps) {
   const [name, setName] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const candidates = findCandidates(data.items, name);
   const [byShop, setByShop] = useState(true);
   const [filter, setFilter] = useState<Filter>({});
   const visible = data.shoppingList.filter((s) => matchShopping(s, data.items, filter));
@@ -27,9 +29,19 @@ export function ShoppingTab({ data, update }: TabProps) {
       </header>
 
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { update((d) => addFreeShopping(d, name.trim(), 1, '個')); setName(''); } }}>
-        <input placeholder="買う物を追加（在庫にない物も可）" value={name} onChange={(e) => setName(e.target.value)} />
+        <input placeholder="買う物を追加（自由に書けます）" value={name} onChange={(e) => setName(e.target.value)} />
         <button className="btn primary" type="submit">追加</button>
       </form>
+      {candidates.length > 0 && (
+        <div className="suggest" aria-label="在庫の品目から選ぶ">
+          <span className="hint">在庫の品目から：</span>
+          {candidates.map((i) => (
+            <button key={i.id} className="chip" disabled={inList.has(i.id)} onClick={() => { update((d) => addToShopping(d, i.id)); setName(''); }}>
+              {inList.has(i.id) ? '✓ ' : '＋ '}{i.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <FilterBar data={data} update={update} filter={filter} setFilter={setFilter} showShort={false} />
       {addable > 0 && (
@@ -52,6 +64,7 @@ export function ShoppingTab({ data, update }: TabProps) {
                   <label className="check">
                     <input type="checkbox" checked={s.checked} onChange={(e) => set(s, { checked: e.target.checked })} aria-label={`${s.name}をカゴに入れた`} />
                     <span className="name">{s.name}</span>
+                    {!s.itemId && <span className="free-badge">メモ</span>}
                   </label>
                   <div className="shop-fields">
                     <span className="stepper small">
@@ -73,9 +86,45 @@ export function ShoppingTab({ data, update }: TabProps) {
       {data.shoppingList.length > 0 && (
         <div className="bottom-bar">
           <span>{checked} / {data.shoppingList.length} 件をカゴに入れた</span>
-          <button className="btn primary" disabled={checked === 0} onClick={() => update(completePurchase)}>購入完了（在庫に反映）</button>
+          <button className="btn primary" disabled={checked === 0} onClick={() => (needsDecision(data).length ? setReviewing(true) : update((d) => completePurchase(d)))}>購入完了（在庫に反映）</button>
         </div>
       )}
+      {reviewing && <ReviewSheet tab={{ data, update }} onClose={() => setReviewing(false)} />}
     </section>
+  );
+}
+
+/** 購入完了の前に、在庫の品目にひもづいていない物の扱いを決める */
+function ReviewSheet({ tab: { data, update }, onClose }: { tab: TabProps; onClose: () => void }) {
+  const rows = needsDecision(data);
+  const [dec, setDec] = useState<Record<string, StockDecision>>(() =>
+    Object.fromEntries(rows.map((r) => [r.id, defaultDecision(data.items, r)])),
+  );
+  const val = (d: StockDecision) => (d.action === 'link' ? `link:${d.itemId}` : d.action);
+  const parse = (v: string): StockDecision => (v.startsWith('link:') ? { action: 'link', itemId: v.slice(5) } : { action: v as 'new' | 'skip' });
+
+  return (
+    <Sheet title="在庫への反映を確認" onClose={onClose}>
+      <p className="hint">在庫の品目にひもづいていない物があります。それぞれの扱いを選んでください。どれを選んでも、購入履歴と支出には残ります。</p>
+      <ul className="review">
+        {rows.map((r) => {
+          const cands = findCandidates(data.items, r.name);
+          return (
+            <li key={r.id}>
+              <span className="name">{r.name} <small>×{fmtNum(r.quantity)}{r.unit}</small></span>
+              <select value={val(dec[r.id])} onChange={(e) => setDec({ ...dec, [r.id]: parse(e.target.value) })} aria-label={`${r.name}の扱い`}>
+                {cands.map((c) => <option key={c.id} value={`link:${c.id}`}>「{c.name}」に足す</option>)}
+                <option value="new">新しく在庫に登録</option>
+                <option value="skip">在庫に入れない（その場限り）</option>
+              </select>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="actions">
+        <button className="btn ghost" onClick={onClose}>戻る</button>
+        <button className="btn primary" onClick={() => { update((d) => completePurchase(d, dec)); onClose(); }}>購入完了</button>
+      </div>
+    </Sheet>
   );
 }

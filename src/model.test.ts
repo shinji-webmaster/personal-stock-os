@@ -74,6 +74,25 @@ describe('買い物リストと購入完了', () => {
     d = completePurchase(d);
     expect(d.items[0]).toMatchObject({ name: 'ティッシュ', quantity: 2, unit: '箱' });
   });
+
+  it('自由入力は既定で同名（よみ）の品目に足し、選べば新規・在庫に入れないも可', async () => {
+    const { findCandidates, needsDecision } = await import('./model');
+    let d = withItems(item({ id: 'salt', name: '粗塩', reading: 'あらじお', quantity: 1 }), item({ id: 'salt2', name: '食卓塩', quantity: 0 }));
+    expect(findCandidates(d.items, 'しお').length).toBe(0); // 読みは部分一致のみ
+    expect(findCandidates(d.items, '塩').map((i) => i.id).sort()).toEqual(['salt', 'salt2']);
+    d = addFreeShopping(d, 'あらじお', 1, '袋');
+    d = addFreeShopping(d, 'ケーキ', 1, '個');
+    d = addFreeShopping(d, '電池', 4, '本');
+    d = { ...d, shoppingList: d.shoppingList.map((x) => ({ ...x, checked: true, price: 100 })) };
+    expect(needsDecision(d)).toHaveLength(3);
+    const cake = d.shoppingList.find((x) => x.name === 'ケーキ')!;
+    d = completePurchase(d, { [cake.id]: { action: 'skip' } });
+    expect(d.items.find((i) => i.id === 'salt')!.quantity).toBe(2); // よみ一致で既存へ
+    expect(d.items.some((i) => i.name === 'ケーキ')).toBe(false); // 在庫に入れない
+    expect(d.items.find((i) => i.name === '電池')!.quantity).toBe(4); // 新規登録
+    expect(d.history.filter((h) => h.reason === 'purchase')).toHaveLength(3); // 3件とも履歴に残る
+    expect(d.history.find((h) => h.itemName === 'ケーキ')).toMatchObject({ itemId: '', price: 100 });
+  });
 });
 
 describe('JSON 読み込み', () => {

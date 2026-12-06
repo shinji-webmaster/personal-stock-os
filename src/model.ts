@@ -36,8 +36,10 @@ export type HistoryReason = 'purchase' | 'use' | 'adjust';
 
 export type HistoryEntry = {
   id: string;
+  /** 在庫に入れなかった購入は空文字 */
   itemId: string;
   itemName: string;
+  unit?: string;
   change: number;
   reason: HistoryReason;
   shopId?: string;
@@ -171,7 +173,7 @@ export function changeQuantity(d: StockData, itemId: string, delta: number): Sto
     ...d,
     items: d.items.map((i) => (i.id === itemId ? { ...i, quantity: next, updatedAt: t } : i)),
     history: [
-      { id: newId(), itemId, itemName: item.name, change: actual, reason: actual < 0 ? 'use' : 'adjust', at: t },
+      { id: newId(), itemId, itemName: item.name, unit: item.unit, change: actual, reason: actual < 0 ? 'use' : 'adjust', at: t },
       ...d.history,
     ],
   });
@@ -267,21 +269,54 @@ export function removeShopping(d: StockData, entryId: string): StockData {
   return touch({ ...d, shoppingList: d.shoppingList.filter((s) => s.id !== entryId), tombstones: bury(d, [entryId]) });
 }
 
+/** ひもづいていない買い物行の扱い */
+export type StockDecision = { action: 'link'; itemId: string } | { action: 'new' } | { action: 'skip' };
+
+/** 自由入力の名前に近い既存品目（最大4件） */
+export function findCandidates(items: Item[], name: string): Item[] {
+  const q = normalize(name);
+  if (!q) return [];
+  const scored = items
+    .map((i) => {
+      const n = normalize(i.name);
+      const r = normalize(i.reading ?? '');
+      const score = n === q || r === q ? 3 : n.startsWith(q) || r.startsWith(q) ? 2 : n.includes(q) || r.includes(q) || (n.length > 0 && q.includes(n)) ? 1 : 0;
+      return { i, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.i.name.length - b.i.name.length);
+  return scored.slice(0, 4).map((x) => x.i);
+}
+
+/** 既定の扱い: 同じ名前（よみ）の品目があれば足す、なければ新規登録 */
+export function defaultDecision(items: Item[], s: ShoppingEntry): StockDecision {
+  const exact = findCandidates(items, s.name).find((i) => normalize(i.name) === normalize(s.name) || normalize(i.reading ?? '') === normalize(s.name));
+  return exact ? { action: 'link', itemId: exact.id } : { action: 'new' };
+}
+
+/** 購入完了の前に確認が必要な行（チェック済みで、品目にひもづいていない物） */
+export const needsDecision = (d: StockData) => d.shoppingList.filter((s) => s.checked && !s.itemId);
+
 /**
  * 購入完了: チェック済みの行を在庫へ反映し、購入履歴に記録し、リストから消す。
  * 1回の純粋関数で行うため、途中失敗で数量と履歴がずれることはない。
- * 在庫にない品目（自由入力）は新しい品目として登録する。
+ * ひもづいていない行は decisions（なければ既定）に従い、既存に足す / 新規登録 / 在庫に入れない。
  */
-export function completePurchase(d: StockData): StockData {
+export function completePurchase(d: StockData, decisions: Record<string, StockDecision> = {}): StockData {
   const done = d.shoppingList.filter((s) => s.checked);
   if (done.length === 0) return d;
   const t = now();
   let items = [...d.items];
   const history: HistoryEntry[] = [];
   for (const s of done) {
-    let item = s.itemId ? items.find((i) => i.id === s.itemId) : items.find((i) => i.name === s.name);
+    const dec: StockDecision = s.itemId ? { action: 'link', itemId: s.itemId } : decisions[s.id] ?? defaultDecision(items, s);
+    if (dec.action === 'skip') {
+      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: t });
+      continue;
+    }
+    let item = dec.action === 'link' ? items.find((i) => i.id === dec.itemId) : undefined;
     if (!item) {
-      item = { id: newId(), name: s.name, quantity: 0, unit: s.unit, threshold: 0, preferredShopId: s.shopId, updatedAt: t };
+      item = { id: newId(), name: s.name, quantity: 0, unit: s.unit, threshold: 0, mode: 'count', preferredShopId: s.shopId, updatedAt: t };
       items = [...items, item];
     }
     const target = item;
@@ -290,6 +325,7 @@ export function completePurchase(d: StockData): StockData {
       id: newId(),
       itemId: target.id,
       itemName: target.name,
+      unit: target.unit,
       change: s.quantity,
       reason: 'purchase',
       shopId: s.shopId,

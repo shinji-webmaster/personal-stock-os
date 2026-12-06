@@ -200,3 +200,11 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 .seg button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .memo-link { color: var(--accent); font-size: .9rem; }
 .memo-link small { color: var(--muted); margin-left: .3rem; }
+.suggest { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; margin: -.35rem 0 .75rem; }
+.suggest .chip { padding: .3rem .7rem; font-size: .85rem; }
+.suggest .chip:disabled { opacity: .5; }
+.free-badge { font-size: .68rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 .4rem; }
+.review { list-style: none; padding: 0; margin: .5rem 0 1rem; display: grid; gap: .6rem; }
+.review li { display: grid; gap: .3rem; }
+.review small { color: var(--muted); font-weight: 400; }
+.review select { padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); font-size: 1rem; }

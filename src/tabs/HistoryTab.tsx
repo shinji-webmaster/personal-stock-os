@@ -28,8 +28,8 @@ export function HistoryTab({ data }: { data: StockData }) {
             <li key={h.id} className="row hist">
               <span className="when">{fmtDate(h.at)}</span>
               <span className="name">{h.itemName}</span>
-              <span className={`chg ${h.change > 0 ? 'plus' : 'minus'}`}>{h.change > 0 ? '＋' : '−'}{fmtNum(Math.abs(h.change))}{unit(h.itemId)}</span>
-              <span className="sub">{REASON[h.reason]}{shopName(h.shopId) ? ` ・${shopName(h.shopId)}` : ''} {yen(h.price)}</span>
+              <span className={`chg ${h.change > 0 ? 'plus' : 'minus'}`}>{h.change > 0 ? '＋' : '−'}{fmtNum(Math.abs(h.change))}{h.unit ?? unit(h.itemId)}</span>
+              <span className="sub">{REASON[h.reason]}{!h.itemId ? '（在庫外）' : ''}{shopName(h.shopId) ? ` ・${shopName(h.shopId)}` : ''} {yen(h.price)}</span>
             </li>
           ))}
         </ul>
