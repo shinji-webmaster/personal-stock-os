@@ -210,3 +210,19 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 .review select { padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); font-size: 1rem; }
 button.row.hist { width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; }
 .loss-box { background: var(--red-bg); border-radius: .8rem; padding: .8rem; display: grid; gap: .5rem; }
+
+/* AIで入力 */
+.ai-steps { padding-left: 1.3rem; display: grid; gap: 1rem; margin: .9rem 0; }
+.ai-steps li { display: grid; gap: .45rem; justify-items: start; }
+.ai-steps li > * { max-width: 100%; }
+.ai-paste { width: 100%; box-sizing: border-box; padding: .6rem .7rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); color: var(--ink); font-size: .95rem; font-family: inherit; }
+.ai-prompt { white-space: pre-wrap; font-size: .75rem; background: var(--bg); padding: .6rem; border-radius: .5rem; max-height: 14rem; overflow: auto; }
+.ai-rows { list-style: none; padding: 0; margin: .5rem 0; display: grid; gap: .4rem; }
+.ai-rows li { display: grid; grid-template-columns: 1fr minmax(0, 11rem); gap: .5rem; align-items: center; border: 1px solid var(--line); border-radius: .6rem; padding: .45rem .6rem; }
+.ai-rows li.skip { opacity: .5; }
+.ai-rows select { width: 100%; padding: .45rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--bg); color: var(--ink); }
+.ai-name { display: grid; min-width: 0; }
+.ai-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-card { border: 2px solid var(--accent); }
+.ai-card p { margin: .2rem 0 .6rem; }
+.ai-entry { margin: 0 0 .6rem; }

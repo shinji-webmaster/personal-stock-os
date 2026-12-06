@@ -312,16 +312,17 @@ export const needsDecision = (d: StockData) => d.shoppingList.filter((s) => s.ch
  * 1回の純粋関数で行うため、途中失敗で数量と履歴がずれることはない。
  * ひもづいていない行は decisions（なければ既定）に従い、既存に足す / 新規登録 / 在庫に入れない。
  */
-export function completePurchase(d: StockData, decisions: Record<string, StockDecision> = {}): StockData {
+export function completePurchase(d: StockData, decisions: Record<string, StockDecision> = {}, at?: string): StockData {
   const done = d.shoppingList.filter((s) => s.checked);
   if (done.length === 0) return d;
   const t = now();
+  const when = at ?? t;
   let items = [...d.items];
   const history: HistoryEntry[] = [];
   for (const s of done) {
     const dec: StockDecision = s.itemId ? { action: 'link', itemId: s.itemId } : decisions[s.id] ?? defaultDecision(items, s);
     if (dec.action === 'skip') {
-      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: t });
+      history.push({ id: newId(), itemId: '', itemName: s.name, unit: s.unit, change: s.quantity, reason: 'purchase', shopId: s.shopId, price: s.price, at: when });
       continue;
     }
     let item = dec.action === 'link' ? items.find((i) => i.id === dec.itemId) : undefined;
@@ -340,13 +341,13 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
       reason: 'purchase',
       shopId: s.shopId,
       price: s.price,
-      at: t,
+      at: when,
     });
   }
   return touch({
     ...d,
     items,
-    history: [...history, ...d.history],
+    history: [...history, ...d.history].sort((x, y) => (x.at < y.at ? 1 : -1)),
     shoppingList: d.shoppingList.filter((s) => !s.checked),
     tombstones: bury(d, done.map((s) => s.id)),
   });

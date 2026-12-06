@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AiSheet } from './AiSheet';
 import { addFreeShopping, addShortMatchingToShopping, addToShopping, completePurchase, defaultDecision, findCandidates, needsDecision, type StockDecision, isEmptyFilter, level, matchItem, matchShopping, removeShopping, updateShopping, type Filter, type ShoppingEntry } from '../model';
 import { FilterBar } from './FilterBar';
 import { fmtNum, Sheet, ShopSelect, type TabProps } from './common';
@@ -6,6 +7,7 @@ import { fmtNum, Sheet, ShopSelect, type TabProps } from './common';
 export function ShoppingTab({ data, update }: TabProps) {
   const [name, setName] = useState('');
   const [reviewing, setReviewing] = useState(false);
+  const [ai, setAi] = useState(false);
   const candidates = findCandidates(data.items, name);
   const [byShop, setByShop] = useState(true);
   const [filter, setFilter] = useState<Filter>({});
@@ -27,6 +29,8 @@ export function ShoppingTab({ data, update }: TabProps) {
         <h1>買い物リスト</h1>
         <label className="toggle"><input type="checkbox" checked={byShop} onChange={(e) => setByShop(e.target.checked)} /> 店ごと</label>
       </header>
+      <button className="btn small ai-entry" onClick={() => setAi(true)}>✨ レシートをAIで読んで反映</button>
+      {ai && <AiSheet data={data} update={update} initial="receipt" onClose={() => setAi(false)} />}
 
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { update((d) => addFreeShopping(d, name.trim(), 1, '個')); setName(''); } }}>
         <input placeholder="買う物を追加（自由に書けます）" value={name} onChange={(e) => setName(e.target.value)} />

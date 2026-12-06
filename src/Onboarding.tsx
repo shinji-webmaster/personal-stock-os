@@ -1,7 +1,10 @@
+import { useState } from 'react';
+import { AiSheet } from './tabs/AiSheet';
 import { applyTemplate, finishSetup, TEMPLATE_PREVIEW, type StockData } from './model';
 import { pickerConfigured } from './drive';
 
-export function Onboarding({ update, joinShared }: { update: (fn: (d: StockData) => StockData) => void; joinShared: () => void }) {
+export function Onboarding({ data, update, joinShared }: { data: StockData; update: (fn: (d: StockData) => StockData) => void; joinShared: () => void }) {
+  const [ai, setAi] = useState(false);
   return (
     <div className="onboard">
       <div className="onboard-inner">
@@ -12,6 +15,10 @@ export function Onboarding({ update, joinShared }: { update: (fn: (d: StockData)
         <button className="choice primary" onClick={() => update(applyTemplate)}>
           <b>おすすめの品目で始める</b>
           <span>{TEMPLATE_PREVIEW.slice(0, 6).join('、')} など {TEMPLATE_PREVIEW.length} 品目と、カテゴリ・季節タグ（夏・冬）を入れます。いらない物は後で消せます。</span>
+        </button>
+        <button className="choice" onClick={() => setAi(true)}>
+          <b>✨ AIに写真を見せて登録する</b>
+          <span>冷蔵庫や棚の写真を、いつも使っているAI（ChatGPT・Gemini・Claude など）に見せて、返事を貼るだけ。</span>
         </button>
         <button className="choice" onClick={() => update(finishSetup)}>
           <b>ゼロから始める</b>
@@ -24,6 +31,7 @@ export function Onboarding({ update, joinShared }: { update: (fn: (d: StockData)
           </button>
         )}
       </div>
+      {ai && <AiSheet data={data} update={update} initial="setup" onClose={() => setAi(false)} />}
     </div>
   );
 }

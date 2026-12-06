@@ -1,13 +1,17 @@
+import { useState } from 'react';
+import { AiSheet } from './AiSheet';
+import type { AiKind } from '../ai';
 import { isRough, level, shortage, sortItems, summary } from '../model';
 import { fmtDate, fmtNum, yen, type TabProps } from './common';
 
-export function HomeTab({ data, go }: TabProps & { go: (t: 'inventory' | 'shopping' | 'history') => void }) {
+export function HomeTab({ data, update, go }: TabProps & { go: (t: 'inventory' | 'shopping' | 'history') => void }) {
   const s = summary(data);
   const short = sortItems(data.items.filter((i) => level(i) !== 'ok'), 'shortage', data).slice(0, 8);
   const inList = new Set(data.shoppingList.map((x) => x.itemId));
   const recent = data.history.filter((h) => h.reason === 'purchase').slice(0, 5);
   const shopName = (id?: string) => data.shops.find((x) => x.id === id)?.name;
   const unit = (id: string) => data.items.find((i) => i.id === id)?.unit ?? '';
+  const [ai, setAi] = useState<AiKind | null>(null);
   const total = s.out + s.low + s.ok;
   const touched = new Set(data.history.map((h) => h.itemId));
   const unset = data.items.filter((i) => i.quantity === 0 && !touched.has(i.id)).length;
@@ -48,6 +52,16 @@ export function HomeTab({ data, go }: TabProps & { go: (t: 'inventory' | 'shoppi
           <span className="out" style={{ flex: s.out }} />
         </div>
       )}
+
+      <div className="card ai-card">
+        <div className="card-head"><h2>✨ AIにおまかせ入力</h2></div>
+        <p className="hint">レシートの写真や冷蔵庫の写真を、いつも使っているAIに見せるだけ。在庫と購入履歴への反映はアプリがやります。</p>
+        <div className="actions left">
+          <button className="btn primary" onClick={() => setAi('receipt')}>レシートを読む</button>
+          <button className="btn" onClick={() => setAi('setup')}>家にある物を登録</button>
+        </div>
+      </div>
+      {ai && <AiSheet data={data} update={update} initial={ai} onClose={() => setAi(null)} onDone={(k) => go(k === 'receipt' ? 'history' : 'inventory')} />}
 
       <div className="card">
         <div className="card-head"><h2>今日やること</h2><button className="link" onClick={() => go('inventory')}>在庫を見る</button></div>

@@ -24,7 +24,7 @@ export default function App() {
   ];
 
   if (ready && !data.setupDone && data.items.length === 0) {
-    return <Onboarding update={update} joinShared={() => void sync.joinShared()} />;
+    return <Onboarding data={data} update={update} joinShared={() => void sync.joinShared()} />;
   }
 
   return (
