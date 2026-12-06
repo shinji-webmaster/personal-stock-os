@@ -134,3 +134,5 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 .row-main .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .callout.info { background: var(--yellow-bg); }
 .hint.error { color: var(--red); }
+.btn { white-space: nowrap; flex-shrink: 0; }
+.add-row input { min-width: 0; }
