@@ -51,7 +51,7 @@ export function DriveCard({ sync }: { sync: SyncApi }) {
               e.preventDefault();
               try {
                 await invite(st.fileId, email.trim());
-                setMsg(`${email.trim()} を招待しました。相手はこのアプリで「家族から共有されたデータを開く」を押してください。`);
+                setMsg(`${email.trim()} を招待しました。相手には、届いたメールのファイルは開かずに、このアプリ（${location.origin}${location.pathname}）を開いて、設定の「家族から共有されたデータを開く」を押すよう伝えてください。`);
                 setEmail('');
               } catch (err) {
                 setMsg((err as Error).message);

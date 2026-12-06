@@ -154,7 +154,9 @@ export async function upload(fileId: string, data: StockData): Promise<Meta> {
 
 /** 家族を編集者として招待（Google から通知メールが届く） */
 export async function invite(fileId: string, email: string): Promise<void> {
-  await call(`${API}/files/${fileId}/permissions?sendNotificationEmail=true`, {
+  // 招待メールのファイルを開いても、スマホの Drive では JSON を表示できない。開き方を書き添える
+  const msg = `「おうち在庫」の家族共有に招待しました。このメールのファイルは開かずに、次のアプリを開いて「家族のデータに参加する」（設定の場合は「家族から共有されたデータを開く」）を押してください。\n${location.origin}${location.pathname}`;
+  await call(`${API}/files/${fileId}/permissions?sendNotificationEmail=true&emailMessage=${encodeURIComponent(msg)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type: 'user', role: 'writer', emailAddress: email }),
