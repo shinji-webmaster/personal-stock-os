@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { addCategory, addShop, emptyData, parseData, removeCategory, removeShop, type StockData } from '../model';
+import { addCategory, addShop, addTag, emptyData, parseData, removeCategory, removeShop, removeTag, type StockData } from '../model';
 import { downloadJson } from '../storage';
 import type { TabProps } from './common';
 import type { SyncApi } from '../useStock';
@@ -8,6 +8,7 @@ import { DriveCard } from './DriveCard';
 export function SettingsTab({ data, update, replace, sync }: TabProps & { replace: (d: StockData) => void; sync: SyncApi }) {
   const [shop, setShop] = useState('');
   const [cat, setCat] = useState('');
+  const [tag, setTag] = useState('');
   const [msg, setMsg] = useState('');
   const file = useRef<HTMLInputElement>(null);
 
@@ -51,6 +52,20 @@ export function SettingsTab({ data, update, replace, sync }: TabProps & { replac
         </ul>
         <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (cat.trim()) { update((d) => addCategory(d, cat.trim())); setCat(''); } }}>
           <input placeholder="例: 冷凍食品" value={cat} onChange={(e) => setCat(e.target.value)} />
+          <button className="btn" type="submit">追加</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h2>タグ</h2>
+        <p className="hint">季節（夏・冬）やまとめ買いなど、絞り込みに使えます。</p>
+        <ul className="tags">
+          {data.tags.map((t) => (
+            <li key={t.id}>#{t.name}<button aria-label={`${t.name}を削除`} onClick={() => update((d) => removeTag(d, t.id))}>✕</button></li>
+          ))}
+        </ul>
+        <form className="add-row" onSubmit={(e) => { e.preventDefault(); if (tag.trim()) { update((d) => addTag(d, tag.trim()).data); setTag(''); } }}>
+          <input placeholder="例: 夏" value={tag} onChange={(e) => setTag(e.target.value)} />
           <button className="btn" type="submit">追加</button>
         </form>
       </div>

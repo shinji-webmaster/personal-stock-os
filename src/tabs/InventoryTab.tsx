@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
+import { FilterBar } from './FilterBar';
 import {
-  addAllShortToShopping, addToShopping, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
+  addShortMatchingToShopping, addTag, addToShopping, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
   level, newId, shortage, sortItems, upsertItem, type Item, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
@@ -18,12 +19,13 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
   const [sort, setSort] = useState<SortMode>('shortage');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Item | null>(null);
+  const [filter, setFilter] = useState<Filter>({});
 
   const sorted = useMemo(() => {
     const q = query.trim();
-    const list = q ? data.items.filter((i) => i.name.includes(q)) : data.items;
+    const list = data.items.filter((i) => (!q || i.name.includes(q)) && matchItem(i, filter));
     return sortItems(list, sort, data);
-  }, [data, sort, query]);
+  }, [data, sort, query, filter]);
 
   const groupKey = (i: Item) =>
     sort === 'category'
@@ -34,7 +36,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
           ? level(i) === 'ok' ? '足りている' : '買い足しが必要'
           : '';
 
-  const shortItems = data.items.filter((i) => level(i) !== 'ok');
+  const shortItems = data.items.filter((i) => level(i) !== 'ok' && matchItem(i, filter));
   const inList = new Set(data.shoppingList.map((s) => s.itemId));
   const notInList = shortItems.filter((i) => !inList.has(i.id)).length;
 
@@ -54,13 +56,16 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
         ))}
       </div>
 
+      <FilterBar data={data} update={update} filter={filter} setFilter={setFilter} />
+
       {notInList > 0 && (
         <div className="callout">
           <span>買い足しが必要な品目が <b>{notInList}</b> 件あります</span>
-          <button className="btn small" onClick={() => { update(addAllShortToShopping); goShopping(); }}>まとめて買い物リストへ</button>
+          <button className="btn small" onClick={() => { update((d) => addShortMatchingToShopping(d, filter)); goShopping(); }}>まとめて買い物リストへ</button>
         </div>
       )}
 
+      {data.items.length > 0 && sorted.length === 0 && <p className="empty">条件に合う品目がありません。</p>}
       {data.items.length === 0 ? (
         <div className="empty">
           <p>まだ品目がありません。</p>
@@ -84,6 +89,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
                     {i.threshold > 0 && <> 目安 {fmtNum(i.threshold)}{i.unit}</>}
                     {shortage(i) > 0 && <> ・あと {fmtNum(shortage(i))}{i.unit}</>}
                     {inList.has(i.id) && <> ・🛒済</>}
+                    {i.tagIds?.map((t) => { const n = data.tags.find((x) => x.id === t)?.name; return n ? <span key={t} className="mini-tag">#{n}</span> : null; })}
                   </span>
                 </button>
                 <div className="stepper">
@@ -147,6 +153,11 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
           </label>
           <label>よく買う店<ShopSelect data={data} value={f.preferredShopId} onChange={(v) => setF({ ...f, preferredShopId: v })} /></label>
         </div>
+        <TagPicker data={data} value={f.tagIds ?? []} onChange={(tagIds) => setF({ ...f, tagIds })} onCreate={(name) => {
+          let id = '';
+          update((d) => { const r = addTag(d, name); id = r.id; return r.data; });
+          return id;
+        }} />
         <label>メモ<input value={f.memo ?? ''} onChange={(e) => setF({ ...f, memo: e.target.value })} placeholder="銘柄やサイズなど" /></label>
 
         {!isNew && (last || price != null) && (
@@ -172,4 +183,29 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
       </form>
     </Sheet>
   );
+}
+
+function TagPicker({ data, value, onChange, onCreate }: { data: TabProps['data']; value: string[]; onChange: (v: string[]) => void; onCreate: (name: string) => string }) {
+  const [name, setName] = useState('');
+  return (
+    <div className="fgroup">
+      <span className="flabel">タグ（季節・まとめ買いなど）</span>
+      <div className="chips wrap">
+        {data.tags.map((t) => (
+          <button type="button" key={t.id} className={`chip ${value.includes(t.id) ? 'on' : ''}`} onClick={() => onChange(value.includes(t.id) ? value.filter((x) => x !== t.id) : [...value, t.id])}>#{t.name}</button>
+        ))}
+        <span className="tag-new">
+          <input placeholder="新しいタグ" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); add(); }
+          }} />
+          <button type="button" className="btn small" disabled={!name.trim()} onClick={add}>追加</button>
+        </span>
+      </div>
+    </div>
+  );
+  function add() {
+    const id = onCreate(name.trim());
+    if (id && !value.includes(id)) onChange([...value, id]);
+    setName('');
+  }
 }

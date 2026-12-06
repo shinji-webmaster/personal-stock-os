@@ -8,6 +8,7 @@ export type Item = {
   unit: string;
   threshold: number; // これを下回ったら買う
   categoryId?: string;
+  tagIds?: string[];
   preferredShopId?: string;
   memo?: string;
   updatedAt: string;
@@ -44,6 +45,12 @@ export type Shop = { id: string; name: string };
 /** 削除の記録（同期時に削除を復活させないため） */
 export type Tombstone = { id: string; at: string };
 export type Category = { id: string; name: string; order: number };
+export type Tag = { id: string; name: string };
+
+/** 共通の絞り込み条件（在庫・買い物リスト・保存リストで共用） */
+export type Filter = { tagIds?: string[]; categoryIds?: string[]; shopIds?: string[]; onlyShort?: boolean };
+/** 名前を付けて保存した絞り込み（例: Costco 週末、夏物）。保存時点の固定リストではなく、いつも今の在庫で表示する */
+export type SavedView = { id: string; name: string; filter: Filter; updatedAt: string };
 
 export type StockData = {
   schemaVersion: number;
@@ -53,6 +60,10 @@ export type StockData = {
   history: HistoryEntry[];
   shops: Shop[];
   categories: Category[];
+  tags: Tag[];
+  savedViews: SavedView[];
+  /** 初回の初期値選択を済ませたか */
+  setupDone?: boolean;
   tombstones: Tombstone[];
 };
 
@@ -76,6 +87,8 @@ export function emptyData(): StockData {
       { id: 'daily', name: '日用品', order: 2 },
       { id: 'other', name: 'その他', order: 3 },
     ],
+    tags: [],
+    savedViews: [],
     tombstones: [],
   };
 }
@@ -291,6 +304,9 @@ export function parseData(json: unknown): StockData {
     history: o.history ?? [],
     shops: o.shops ?? [],
     categories: o.categories?.length ? o.categories : base.categories,
+    tags: o.tags ?? [],
+    savedViews: o.savedViews ?? [],
+    setupDone: o.setupDone ?? o.items.length > 0,
     tombstones: o.tombstones ?? [],
   };
 }
@@ -329,6 +345,114 @@ export function mergeData(local: StockData, remote: StockData): StockData {
     history,
     shops: mergeList(local.shops, remote.shops, dead),
     categories: mergeList(local.categories, remote.categories, dead).sort((x, y) => x.order - y.order),
+    tags: mergeList(local.tags, remote.tags, dead),
+    savedViews: mergeList(local.savedViews, remote.savedViews, dead),
+    setupDone: local.setupDone || remote.setupDone,
     tombstones: [...dead.entries()].filter(([, at]) => at > keepTomb).map(([id, at]) => ({ id, at })),
   };
 }
+
+// ---- タグ・絞り込み・保存リスト ----
+export function addTag(d: StockData, name: string): { data: StockData; id: string } {
+  const exist = d.tags.find((t) => t.name === name);
+  if (exist) return { data: d, id: exist.id };
+  const id = newId();
+  return { data: touch({ ...d, tags: [...d.tags, { id, name }] }), id };
+}
+export function removeTag(d: StockData, id: string): StockData {
+  const t = now();
+  return touch({
+    ...d,
+    tags: d.tags.filter((x) => x.id !== id),
+    items: d.items.map((i) => (i.tagIds?.includes(id) ? { ...i, tagIds: i.tagIds.filter((x) => x !== id), updatedAt: t } : i)),
+    tombstones: bury(d, [id]),
+  });
+}
+
+export const isEmptyFilter = (f: Filter) =>
+  !f.onlyShort && !f.tagIds?.length && !f.categoryIds?.length && !f.shopIds?.length;
+
+/** 条件の種類どうしは AND、同じ種類の中は OR */
+export function matchItem(i: Item, f: Filter): boolean {
+  if (f.onlyShort && level(i) === 'ok') return false;
+  if (f.tagIds?.length && !f.tagIds.some((t) => i.tagIds?.includes(t))) return false;
+  if (f.categoryIds?.length && !f.categoryIds.includes(i.categoryId ?? '')) return false;
+  if (f.shopIds?.length && !f.shopIds.includes(i.preferredShopId ?? '')) return false;
+  return true;
+}
+
+export function matchShopping(s: ShoppingEntry, items: Item[], f: Filter): boolean {
+  const item = s.itemId ? items.find((i) => i.id === s.itemId) : undefined;
+  if (f.shopIds?.length && !f.shopIds.includes(s.shopId ?? '')) return false;
+  if (!item) return !f.tagIds?.length && !f.categoryIds?.length;
+  return matchItem(item, { ...f, shopIds: undefined, onlyShort: false });
+}
+
+export function saveView(d: StockData, name: string, filter: Filter, id = newId()): StockData {
+  const v: SavedView = { id, name, filter, updatedAt: now() };
+  const exists = d.savedViews.some((x) => x.id === id);
+  return touch({ ...d, savedViews: exists ? d.savedViews.map((x) => (x.id === id ? v : x)) : [...d.savedViews, v] });
+}
+export function removeView(d: StockData, id: string): StockData {
+  return touch({ ...d, savedViews: d.savedViews.filter((x) => x.id !== id), tombstones: bury(d, [id]) });
+}
+
+/** 絞り込みに合う不足品を買い物リストへ */
+export function addShortMatchingToShopping(d: StockData, f: Filter): StockData {
+  return d.items.filter((i) => level(i) !== 'ok' && matchItem(i, f)).reduce((acc, i) => addToShopping(acc, i.id), d);
+}
+
+// ---- ホーム用の集計 ----
+export function summary(d: StockData, today = new Date()) {
+  const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const purchases = d.history.filter((h) => h.reason === 'purchase');
+  const monthPurchases = purchases.filter((h) => toLocalMonth(h.at) === month);
+  return {
+    out: d.items.filter((i) => level(i) === 'out').length,
+    low: d.items.filter((i) => level(i) === 'low').length,
+    ok: d.items.filter((i) => level(i) === 'ok').length,
+    shopping: d.shoppingList.length,
+    monthSpend: monthPurchases.reduce((a, h) => a + (h.price ?? 0), 0),
+    monthCount: monthPurchases.length,
+  };
+}
+const toLocalMonth = (iso: string) => {
+  const x = new Date(iso);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
+};
+
+// ---- 初回の初期値 ----
+type Tpl = [name: string, unit: string, threshold: number, cat: string, tags?: string[]];
+const TEMPLATE: Tpl[] = [
+  ['お米', 'kg', 2, 'food'], ['牛乳', '本', 1, 'food'], ['卵', 'パック', 1, 'food'], ['食パン', '袋', 1, 'food'],
+  ['しょうゆ', '本', 1, 'seasoning'], ['砂糖', '袋', 1, 'seasoning'], ['塩', '袋', 1, 'seasoning'], ['サラダ油', '本', 1, 'seasoning'],
+  ['トイレットペーパー', 'ロール', 6, 'daily', ['まとめ買い']], ['ティッシュ', '箱', 2, 'daily', ['まとめ買い']],
+  ['食器用洗剤', '本', 1, 'daily'], ['洗濯用洗剤', '本', 1, 'daily'], ['ゴミ袋', '袋', 1, 'daily'], ['ラップ', '本', 1, 'daily'],
+  ['シャンプー', '本', 1, 'care'], ['歯みがき粉', '本', 1, 'care'], ['ハンドソープ', '本', 1, 'care'],
+  ['日焼け止め', '本', 1, 'care', ['夏']], ['虫よけ', '本', 1, 'daily', ['夏']], ['カイロ', '袋', 1, 'daily', ['冬']],
+];
+const TEMPLATE_CATEGORIES: Category[] = [
+  { id: 'food', name: '食品', order: 1 },
+  { id: 'seasoning', name: '調味料', order: 2 },
+  { id: 'daily', name: '日用品', order: 3 },
+  { id: 'care', name: '衛生・ケア', order: 4 },
+  { id: 'other', name: 'その他', order: 5 },
+];
+export const TEMPLATE_PREVIEW = TEMPLATE.map((t) => t[0]);
+
+/** おすすめの品目で始める。数量は0（あとで今ある数を入れてもらう） */
+export function applyTemplate(d: StockData): StockData {
+  let data: StockData = { ...d, categories: TEMPLATE_CATEGORIES };
+  const t = now();
+  for (const [name, unit, threshold, cat, tags] of TEMPLATE) {
+    const tagIds: string[] = [];
+    for (const tn of tags ?? []) {
+      const r = addTag(data, tn);
+      data = r.data;
+      tagIds.push(r.id);
+    }
+    data = { ...data, items: [...data.items, { id: newId(), name, quantity: 0, unit, threshold, categoryId: cat, tagIds, updatedAt: t }] };
+  }
+  return touch({ ...data, setupDone: true });
+}
+export const finishSetup = (d: StockData): StockData => touch({ ...d, setupDone: true });

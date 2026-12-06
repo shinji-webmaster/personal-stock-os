@@ -5,20 +5,27 @@ import { ShoppingTab } from './tabs/ShoppingTab';
 import { HistoryTab } from './tabs/HistoryTab';
 import { SettingsTab } from './tabs/SettingsTab';
 import { level } from './model';
+import { HomeTab } from './tabs/HomeTab';
+import { Onboarding } from './Onboarding';
 
-type Tab = 'inventory' | 'shopping' | 'history' | 'settings';
+type Tab = 'home' | 'inventory' | 'shopping' | 'history' | 'settings';
 
 export default function App() {
   const { data, update, ready, replace, sync } = useStock();
-  const [tab, setTab] = useState<Tab>('inventory');
+  const [tab, setTab] = useState<Tab>('home');
   const shortCount = data.items.filter((i) => level(i) !== 'ok').length;
 
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
+    { id: 'home', label: 'ホーム', icon: '⌂' },
     { id: 'inventory', label: '在庫', icon: '▦', badge: shortCount || undefined },
     { id: 'shopping', label: '買い物', icon: '🛒', badge: data.shoppingList.length || undefined },
     { id: 'history', label: '履歴', icon: '⟲' },
     { id: 'settings', label: '設定', icon: '⚙' },
   ];
+
+  if (ready && !data.setupDone && data.items.length === 0) {
+    return <Onboarding update={update} joinShared={() => void sync.joinShared()} />;
+  }
 
   return (
     <div className="app">
@@ -41,6 +48,8 @@ export default function App() {
         )}
         {!ready ? (
           <p className="empty">読み込み中…</p>
+        ) : tab === 'home' ? (
+          <HomeTab data={data} update={update} go={setTab} />
         ) : tab === 'inventory' ? (
           <InventoryTab data={data} update={update} goShopping={() => setTab('shopping')} />
         ) : tab === 'shopping' ? (

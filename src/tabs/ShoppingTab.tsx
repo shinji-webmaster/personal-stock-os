@@ -1,15 +1,20 @@
 import { useState } from 'react';
-import { addFreeShopping, completePurchase, removeShopping, updateShopping, type ShoppingEntry } from '../model';
+import { addFreeShopping, addShortMatchingToShopping, completePurchase, isEmptyFilter, level, matchItem, matchShopping, removeShopping, updateShopping, type Filter, type ShoppingEntry } from '../model';
+import { FilterBar } from './FilterBar';
 import { fmtNum, ShopSelect, type TabProps } from './common';
 
 export function ShoppingTab({ data, update }: TabProps) {
   const [name, setName] = useState('');
   const [byShop, setByShop] = useState(true);
+  const [filter, setFilter] = useState<Filter>({});
+  const visible = data.shoppingList.filter((s) => matchShopping(s, data.items, filter));
+  const inList = new Set(data.shoppingList.map((s) => s.itemId));
+  const addable = isEmptyFilter(filter) ? 0 : data.items.filter((i) => level(i) !== 'ok' && matchItem(i, filter) && !inList.has(i.id)).length;
   const checked = data.shoppingList.filter((s) => s.checked).length;
   const set = (s: ShoppingEntry, p: Partial<ShoppingEntry>) => update((d) => updateShopping(d, { ...s, ...p }));
 
   const groups = new Map<string, ShoppingEntry[]>();
-  for (const s of data.shoppingList) {
+  for (const s of visible) {
     const k = byShop ? data.shops.find((x) => x.id === s.shopId)?.name ?? '店の指定なし' : '';
     groups.set(k, [...(groups.get(k) ?? []), s]);
   }
@@ -26,9 +31,18 @@ export function ShoppingTab({ data, update }: TabProps) {
         <button className="btn primary" type="submit">追加</button>
       </form>
 
+      <FilterBar data={data} update={update} filter={filter} setFilter={setFilter} showShort={false} />
+      {addable > 0 && (
+        <div className="callout">
+          <span>この条件で足りない物があと <b>{addable}</b> 件あります</span>
+          <button className="btn small" onClick={() => update((d) => addShortMatchingToShopping(d, filter))}>リストに追加</button>
+        </div>
+      )}
+
       {data.shoppingList.length === 0 ? (
         <div className="empty"><p>買い物リストは空です。</p><p>在庫画面の「まとめて買い物リストへ」で不足分を入れられます。</p></div>
       ) : (
+        visible.length === 0 ? <p className="empty">この条件に合う買い物はありません。</p> :
         [...groups.entries()].map(([g, list]) => (
           <div key={g}>
             {g && <div className="group">{g}</div>}

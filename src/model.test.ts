@@ -111,3 +111,49 @@ describe('家族間の同期マージ', () => {
     expect(m.shoppingList).toHaveLength(0);
   });
 });
+
+import { addShortMatchingToShopping, addTag, applyTemplate, matchItem, saveView, summary } from './model';
+
+describe('タグと絞り込み', () => {
+  it('種類の間はAND、種類の中はOR', () => {
+    const a = item({ name: 'a', tagIds: ['summer'], categoryId: 'daily', quantity: 0, threshold: 1 });
+    expect(matchItem(a, { tagIds: ['summer', 'winter'] })).toBe(true);
+    expect(matchItem(a, { tagIds: ['summer'], categoryIds: ['food'] })).toBe(false);
+    expect(matchItem(a, { onlyShort: true })).toBe(true);
+  });
+
+  it('同じ名前のタグは重複して作らない', () => {
+    const r1 = addTag(emptyData(), '夏');
+    const r2 = addTag(r1.data, '夏');
+    expect(r2.data.tags).toHaveLength(1);
+    expect(r2.id).toBe(r1.id);
+  });
+
+  it('保存リストの条件に合う不足品だけ買い物リストへ', () => {
+    let d = withItems(
+      item({ id: 'a', name: 'TP', quantity: 1, threshold: 6, preferredShopId: 'costco' }),
+      item({ id: 'b', name: '牛乳', quantity: 0, threshold: 1, preferredShopId: 'super' }),
+    );
+    d = saveView(d, 'Costco', { shopIds: ['costco'] });
+    d = addShortMatchingToShopping(d, d.savedViews[0].filter);
+    expect(d.shoppingList.map((s) => s.itemId)).toEqual(['a']);
+  });
+});
+
+describe('初期値とホーム集計', () => {
+  it('おすすめで始めると品目・カテゴリ・季節タグが入る', () => {
+    const d = applyTemplate(emptyData());
+    expect(d.setupDone).toBe(true);
+    expect(d.items.length).toBeGreaterThan(10);
+    expect(d.tags.map((t) => t.name)).toEqual(expect.arrayContaining(['夏', '冬']));
+  });
+
+  it('不足件数と今月の支出を数える', () => {
+    let d = withItems(item({ id: 'a', name: '牛乳', quantity: 0, threshold: 2 }), item({ id: 'b', name: '米', quantity: 3, threshold: 1 }));
+    d = addToShopping(d, 'a');
+    d = { ...d, shoppingList: d.shoppingList.map((s) => ({ ...s, checked: true, price: 200 })) };
+    d = completePurchase(d);
+    const s = summary(d);
+    expect(s).toMatchObject({ out: 0, ok: 2, monthSpend: 200, monthCount: 1 });
+  });
+});
