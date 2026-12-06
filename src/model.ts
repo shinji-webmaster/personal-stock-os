@@ -87,6 +87,8 @@ export type StockData = {
   /** 初回の初期値選択を済ませたか */
   setupDone?: boolean;
   tombstones: Tombstone[];
+  /** 端末ごとの「最後にドライブへ書いた印」。書き込みが届いたかを確かめ、再試行での二重反映を防ぐ */
+  applied?: Record<string, string>;
 };
 
 export type Level = 'out' | 'low' | 'ok';
@@ -397,6 +399,7 @@ export function parseData(json: unknown): StockData {
     savedViews: o.savedViews ?? [],
     setupDone: o.setupDone ?? o.items.length > 0,
     tombstones: o.tombstones ?? [],
+    applied: o.applied && typeof o.applied === 'object' ? o.applied : {},
   };
 }
 
@@ -424,6 +427,23 @@ function mergeList<T extends { id: string }>(a: T[], b: T[], dead: Map<string, s
  * 前回同期した時点(base)から、手元と家族の両方が同じ品目の数を変えていたら、両方の増減を足す。
  * 例: base 2本 → 手元で+1(3本)、家族も+1(3本) → 4本。後勝ちだと3本になり1本消える。
  */
+function mergeApplied(a: Record<string, string> = {}, b: Record<string, string> = {}) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!out[k] || v > out[k]) out[k] = v;
+  return out;
+}
+
+/**
+ * 3方向マージの基準(base)を選ぶ。
+ * 前回の書き込みが「届いたか分からない」まま終わった場合（通信が途中で切れた等）、
+ * ドライブ側にこの端末の印が残っていれば届いている → その書き込み内容を基準にする。
+ * これで同じ増減が二重に足されない。
+ */
+export function chooseBase(remote: StockData, device: string, base?: StockData, pending?: { mark: string; data: StockData }): StockData | undefined {
+  if (pending && remote.applied?.[device] && remote.applied[device] >= pending.mark) return pending.data;
+  return base;
+}
+
 function mergeCounts(merged: Item[], local: StockData, remote: StockData, base?: StockData): Item[] {
   if (!base) return merged;
   const L = new Map(local.items.map((i) => [i.id, i]));
@@ -433,6 +453,7 @@ function mergeCounts(merged: Item[], local: StockData, remote: StockData, base?:
     const l = L.get(i.id), r = R.get(i.id), b = B.get(i.id);
     if (!l || !r || !b || isRough(i) || isRough(l) || isRough(r) || isRough(b)) return i;
     if (l.quantity === b.quantity || r.quantity === b.quantity) return i; // 片方しか変えていない → 後勝ちで正しい
+    if (l.updatedAt === r.updatedAt && l.quantity === r.quantity) return i; // 同じ変更（自分の書き込みが戻ってきた）
     return { ...i, quantity: Math.max(0, b.quantity + (l.quantity - b.quantity) + (r.quantity - b.quantity)) };
   });
 }
@@ -455,6 +476,7 @@ export function mergeData(local: StockData, remote: StockData, base?: StockData)
     tags: mergeList(local.tags, remote.tags, dead),
     savedViews: mergeList(local.savedViews, remote.savedViews, dead),
     setupDone: local.setupDone || remote.setupDone,
+    applied: mergeApplied(local.applied, remote.applied),
     tombstones: [...dead.entries()].filter(([, at]) => at > keepTomb).map(([id, at]) => ({ id, at })),
   };
 }

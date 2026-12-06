@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyData, mergeData, parseData, setActor, type StockData } from './model';
+import { chooseBase, emptyData, mergeData, newId, parseData, setActor, type StockData } from './model';
 
 // 前回同期した時点のデータ（同じ品目の数を2人が同時に変えたとき、両方の増減を足すために使う）
 const BASE_KEY = 'personal-stock-os/base';
@@ -9,6 +9,25 @@ const loadBase = (): StockData | undefined => {
 const saveBase = (d: StockData | null) => {
   try { if (d) localStorage.setItem(BASE_KEY, JSON.stringify(d)); else localStorage.removeItem(BASE_KEY); } catch { /* 容量不足は無視（後勝ちに戻るだけ） */ }
 };
+// この端末のID と、届いたか分からない書き込み（再試行で二重に足さないため）
+const DEVICE = (() => {
+  let id = localStorage.getItem('personal-stock-os/device');
+  if (!id) { id = newId(); localStorage.setItem('personal-stock-os/device', id); }
+  return id;
+})();
+const PENDING_KEY = 'personal-stock-os/pending';
+const loadPending = (): { mark: string; data: StockData } | undefined => {
+  try { const raw = localStorage.getItem(PENDING_KEY); if (!raw) return undefined; const p = JSON.parse(raw); return { mark: p.mark, data: parseData(p.data) }; } catch { return undefined; }
+};
+/** 書き込む直前に印を付け、届いたか分からない間は控えておく */
+function markForUpload(d: StockData): StockData {
+  const mark = new Date().toISOString();
+  const out = { ...d, applied: { ...d.applied, [DEVICE]: mark } };
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify({ mark, data: out })); } catch { /* 無視 */ }
+  return out;
+}
+const clearPending = () => localStorage.removeItem(PENDING_KEY);
+
 // 実機テスト用の数字: 同期に失敗した回数
 const FAIL_KEY = 'personal-stock-os/sync-failures';
 export const syncFailures = () => Number(localStorage.getItem(FAIL_KEY) ?? 0);
@@ -66,14 +85,20 @@ export function useStock() {
       let d = dataRef.current;
       let version = st.version;
       if (meta.version !== st.version) {
-        d = mergeData(d, await drive.download(st.fileId), loadBase());
+        const remote = await drive.download(st.fileId);
+        // 通信中に押された操作を落とさないよう、取得後の最新の手元データと合わせる
+        d = mergeData(dataRef.current, remote, chooseBase(remote, DEVICE, loadBase(), loadPending()));
+        clearPending();
         apply(d);
         version = meta.version;
         dirty.current = true; // 手元の変更を含めて書き戻す
       }
       if (dirty.current) {
         dirty.current = false;
+        d = markForUpload(dataRef.current); // 通信中に押された操作も含めて書く
         version = (await drive.upload(st.fileId, d)).version;
+        clearPending();
+        dataRef.current = { ...dataRef.current, applied: d.applied };
       }
       saveBase(d);
       setDS({ ...st, version });
@@ -84,6 +109,7 @@ export function useStock() {
       setStatus(e instanceof drive.AuthExpired ? 'needLogin' : 'error');
       setSyncError((e as Error).message);
       if (!(e instanceof drive.AuthExpired)) countFailure();
+      dirty.current = true; // 書けたか分からないので、次の同期でもう一度書く（二重には足されない）
     } finally {
       busy.current = false;
     }

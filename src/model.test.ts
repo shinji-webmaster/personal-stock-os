@@ -364,3 +364,40 @@ describe('同じ品目を2人で同時に増減', () => {
     expect(merge2(b, set(b, 7, 'z'), b).items.find((i) => i.id === milk.id)!.quantity).toBe(7);
   });
 });
+
+import { chooseBase } from './model';
+describe('同時増減の組み合わせと再試行', () => {
+  const base0 = tpl(emptyData());
+  const milk = base0.items.find((i) => i.name === '牛乳')!;
+  const set = (d: typeof base0, q: number, t: string) => ({ ...d, items: d.items.map((i) => (i.id === milk.id ? { ...i, quantity: q, updatedAt: t } : i)) });
+  const q = (d: typeof base0) => d.items.find((i) => i.id === milk.id)!.quantity;
+  const b = set(base0, 5, '2026-12-01T00:00:00Z');
+  it('A+2・B−1 → +1', () => {
+    expect(q(merge2(set(b, 7, '2026-12-02T01:00:00Z'), set(b, 4, '2026-12-02T00:00:00Z'), b))).toBe(6);
+  });
+  it('書き込みが届いたのに応答が返らず再試行しても、二重に足されない', () => {
+    const mine = { ...set(b, 6, '2026-12-02T01:00:00Z'), applied: { devA: 'm1' } }; // A が +1 して書き込み（応答なし）
+    const pending = { mark: 'm1', data: mine };
+    // ドライブには A の書き込みが届いている。手元も同じ
+    expect(q(merge2(mine, mine, chooseBase(mine, 'devA', b, pending)))).toBe(6);
+    // その後 B が A の書き込みを取り込んだ上で −1（4ではなく5）
+    const remote = { ...set(mine, 5, '2026-12-02T02:00:00Z'), applied: { devA: 'm1', devB: 'x' } };
+    // A はさらに手元で +1（7）
+    const local = set(mine, 7, '2026-12-02T03:00:00Z');
+    expect(q(merge2(local, remote, chooseBase(remote, 'devA', b, pending)))).toBe(6);
+  });
+  it('書き込みが届いていなければ、前回の基準のまま', () => {
+    const mine = { ...set(b, 6, 'z'), applied: { devA: 'm1' } };
+    const remote = { ...set(b, 4, 'y'), applied: {} };
+    expect(chooseBase(remote, 'devA', b, { mark: 'm1', data: mine })).toBe(b);
+    expect(q(merge2(mine, remote, b))).toBe(5);
+  });
+  it('オフライン中に双方が別の品目を変えても両方残る', () => {
+    const egg = base0.items.find((i) => i.name === '卵')!;
+    const local = set(b, 6, 'z');
+    const remote = { ...b, items: b.items.map((i) => (i.id === egg.id ? { ...i, quantity: 3, updatedAt: 'y' } : i)) };
+    const m = merge2(local, remote, b);
+    expect(q(m)).toBe(6);
+    expect(m.items.find((i) => i.id === egg.id)!.quantity).toBe(3);
+  });
+});
