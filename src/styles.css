@@ -208,3 +208,5 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 .review li { display: grid; gap: .3rem; }
 .review small { color: var(--muted); font-weight: 400; }
 .review select { padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--bg); font-size: 1rem; }
+button.row.hist { width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.loss-box { background: var(--red-bg); border-radius: .8rem; padding: .8rem; display: grid; gap: .5rem; }

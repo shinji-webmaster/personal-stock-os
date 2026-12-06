@@ -55,7 +55,7 @@ export default function App() {
         ) : tab === 'shopping' ? (
           <ShoppingTab data={data} update={update} />
         ) : tab === 'history' ? (
-          <HistoryTab data={data} />
+          <HistoryTab data={data} update={update} />
         ) : (
           <SettingsTab data={data} update={update} replace={replace} sync={sync} />
         )}

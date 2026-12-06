@@ -32,7 +32,8 @@ export type ShoppingEntry = {
   updatedAt?: string;
 };
 
-export type HistoryReason = 'purchase' | 'use' | 'adjust';
+export type HistoryReason = 'purchase' | 'use' | 'adjust' | 'loss';
+export const REASON_LABEL: Record<HistoryReason, string> = { purchase: '購入', use: '使用', adjust: '調整', loss: 'なくした・こわした' };
 
 export type HistoryEntry = {
   id: string;
@@ -44,7 +45,12 @@ export type HistoryEntry = {
   reason: HistoryReason;
   shopId?: string;
   price?: number;
+  note?: string;
   at: string;
+  /** 更新した日時（同期で新しい方を採用するため） */
+  updatedAt?: string;
+  /** 利用者が手で修正した */
+  edited?: boolean;
 };
 
 export type Shop = { id: string; name: string };
@@ -169,13 +175,17 @@ export function changeQuantity(d: StockData, itemId: string, delta: number): Sto
   const actual = next - item.quantity;
   if (actual === 0) return d;
   const t = now();
+  const reason: HistoryReason = actual < 0 ? 'use' : 'adjust';
+  const top = d.history[0];
+  // 1分以内に同じ品目を続けて＋/−した場合は、履歴を1件にまとめる
+  const merge = top && top.itemId === itemId && top.reason === reason && Date.parse(t) - Date.parse(top.at) < 60_000;
+  const history = merge
+    ? [{ ...top, change: top.change + actual, at: t, updatedAt: t }, ...d.history.slice(1)]
+    : [{ id: newId(), itemId, itemName: item.name, unit: item.unit, change: actual, reason, at: t }, ...d.history];
   return touch({
     ...d,
     items: d.items.map((i) => (i.id === itemId ? { ...i, quantity: next, updatedAt: t } : i)),
-    history: [
-      { id: newId(), itemId, itemName: item.name, unit: item.unit, change: actual, reason: actual < 0 ? 'use' : 'adjust', at: t },
-      ...d.history,
-    ],
+    history,
   });
 }
 
@@ -389,7 +399,7 @@ export function mergeData(local: StockData, remote: StockData): StockData {
     if (!dead.has(t.id) || t.at > dead.get(t.id)!) dead.set(t.id, t.at);
   }
   const keepTomb = new Date(Date.now() - 90 * 864e5).toISOString(); // 90日より古い削除記録は捨てる
-  const history = mergeList(local.history, remote.history, new Map()).sort((x, y) => (x.at < y.at ? 1 : -1));
+  const history = mergeList(local.history, remote.history, dead).sort((x, y) => (x.at < y.at ? 1 : -1));
   return {
     schemaVersion: SCHEMA_VERSION,
     updatedAt: local.updatedAt > remote.updatedAt ? local.updatedAt : remote.updatedAt,
@@ -529,4 +539,54 @@ export function searchItem(i: Item, query: string, tags: Tag[] = []): boolean {
   if (!q) return true;
   const tagNames = (i.tagIds ?? []).map((t) => tags.find((x) => x.id === t)?.name ?? '');
   return [i.name, i.reading ?? '', i.memo ?? '', ...tagNames].some((f) => normalize(f).includes(q));
+}
+
+// ---- 履歴の修正・削除、紛失の記録 ----
+/** 在庫の数を差分だけ動かす（ざっくり管理の品目と、在庫外の履歴は動かさない） */
+function shiftStock(items: Item[], itemId: string, delta: number, t: string): Item[] {
+  return items.map((i) =>
+    i.id === itemId && !isRough(i) && delta !== 0 ? { ...i, quantity: Math.max(0, i.quantity + delta), updatedAt: t } : i,
+  );
+}
+
+export type HistoryPatch = { change?: number; shopId?: string; price?: number; note?: string };
+
+/** 履歴を直す。数量を変えた場合は在庫もその差分だけ直す */
+export function editHistory(d: StockData, id: string, patch: HistoryPatch): StockData {
+  const h = d.history.find((x) => x.id === id);
+  if (!h) return d;
+  const t = now();
+  const next: HistoryEntry = { ...h, ...patch, updatedAt: t, edited: true };
+  const delta = (next.change ?? h.change) - h.change;
+  return touch({
+    ...d,
+    items: h.itemId ? shiftStock(d.items, h.itemId, delta, t) : d.items,
+    history: d.history.map((x) => (x.id === id ? next : x)),
+  });
+}
+
+/** 履歴を消す。在庫への影響も取り消す */
+export function deleteHistory(d: StockData, id: string): StockData {
+  const h = d.history.find((x) => x.id === id);
+  if (!h) return d;
+  const t = now();
+  return touch({
+    ...d,
+    items: h.itemId ? shiftStock(d.items, h.itemId, -h.change, t) : d.items,
+    history: d.history.filter((x) => x.id !== id),
+    tombstones: bury(d, [id]),
+  });
+}
+
+/** なくした・こわした物を記録して在庫から減らす */
+export function recordLoss(d: StockData, itemId: string, quantity: number, note?: string): StockData {
+  const item = d.items.find((i) => i.id === itemId);
+  if (!item || quantity <= 0) return d;
+  const t = now();
+  const actual = isRough(item) ? -item.quantity : -Math.min(quantity, item.quantity);
+  return touch({
+    ...d,
+    items: d.items.map((i) => (i.id === itemId ? { ...i, quantity: i.quantity + actual, updatedAt: t } : i)),
+    history: [{ id: newId(), itemId, itemName: item.name, unit: item.unit, change: actual, reason: 'loss', note, at: t }, ...d.history],
+  });
 }

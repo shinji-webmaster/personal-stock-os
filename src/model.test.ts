@@ -214,3 +214,43 @@ describe('検索', () => {
     expect(searchItem(item({ name: 'オリーブオイル' }), 'おりーぶ')).toBe(true);
   });
 });
+
+import { deleteHistory, editHistory, recordLoss } from './model';
+
+describe('履歴の修正・削除と紛失', () => {
+  function bought() {
+    let d = withItems(item({ id: 'a', name: '牛乳', quantity: 1, threshold: 2 }));
+    d = addToShopping(d, 'a');
+    d = { ...d, shoppingList: d.shoppingList.map((x) => ({ ...x, checked: true, quantity: 3, price: 600 })) };
+    return completePurchase(d); // 在庫 4
+  }
+  it('購入数を直すと在庫も差分だけ直る', () => {
+    let d = bought();
+    d = editHistory(d, d.history[0].id, { change: 2, price: 400 });
+    expect(d.items[0].quantity).toBe(3);
+    expect(d.history[0]).toMatchObject({ change: 2, price: 400 });
+  });
+  it('履歴を消すと在庫への影響も消え、同期で復活しない', () => {
+    let d = bought();
+    const id = d.history[0].id;
+    const other = d;
+    d = deleteHistory(d, id);
+    expect(d.items[0].quantity).toBe(1);
+    expect(mergeData(d, other).history.some((h) => h.id === id)).toBe(false);
+  });
+  it('なくした・こわしたは理由付きで在庫から減る', () => {
+    let d = bought();
+    d = recordLoss(d, 'a', 1, '落として割った');
+    expect(d.items[0].quantity).toBe(3);
+    expect(d.history[0]).toMatchObject({ reason: 'loss', change: -1, note: '落として割った' });
+  });
+});
+
+describe('連続タップ', () => {
+  it('1分以内に同じ品目を続けて増やすと履歴は1件', () => {
+    let d = withItems(item({ id: 'a', name: '牛乳', quantity: 0 }));
+    d = changeQuantity(changeQuantity(changeQuantity(d, 'a', 1), 'a', 1), 'a', 1);
+    expect(d.history).toHaveLength(1);
+    expect(d.history[0].change).toBe(3);
+  });
+});

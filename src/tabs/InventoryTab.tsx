@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FilterBar } from './FilterBar';
 import {
   addShortMatchingToShopping, addTag, addToShopping, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
-  isRough, level, searchItem, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
+  isRough, level, recordLoss, searchItem, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
 
@@ -128,6 +128,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
 
 function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Item; tab: TabProps; inList: boolean; onClose: () => void }) {
   const [f, setF] = useState<Item>(item);
+  const [loss, setLoss] = useState<{ qty: number; note: string } | null>(null);
   const isNew = !item.id;
   const shopName = (id?: string) => data.shops.find((s) => s.id === id)?.name;
   const last = isNew ? undefined : lastShopId(data.history, item.id);
@@ -202,7 +203,24 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
           </ul>
         )}
 
+        {!isNew && loss && (
+          <div className="loss-box">
+            <b>なくした・こわした</b>
+            <div className="two">
+              {!isRough(item) && <label>数（{item.unit}）<input type="number" inputMode="decimal" min={0} step="any" value={loss.qty} onChange={(e) => setLoss({ ...loss, qty: Number(e.target.value) })} /></label>}
+              <label>メモ（任意）<input value={loss.note} onChange={(e) => setLoss({ ...loss, note: e.target.value })} placeholder="例: 落として割った" /></label>
+            </div>
+            <p className="hint">{isRough(item) ? '「なし」になり、履歴に残ります。' : '在庫から減らして、履歴に残します。'}</p>
+            <div className="actions">
+              <button type="button" className="btn ghost small" onClick={() => setLoss(null)}>やめる</button>
+              <button type="button" className="btn small primary" onClick={() => { update((d) => recordLoss(d, item.id, loss.qty || 1, loss.note || undefined)); onClose(); }}>記録する</button>
+            </div>
+          </div>
+        )}
         <div className="actions">
+          {!isNew && !loss && item.quantity > 0 && (
+            <button type="button" className="btn ghost" onClick={() => setLoss({ qty: 1, note: '' })}>なくした・こわした</button>
+          )}
           {!isNew && (
             <button type="button" className="btn danger ghost" onClick={() => { if (confirm(`「${item.name}」を削除しますか？`)) { update((d) => deleteItem(d, item.id)); onClose(); } }}>削除</button>
           )}
