@@ -327,7 +327,7 @@ export function completePurchase(d: StockData, decisions: Record<string, StockDe
     }
     let item = dec.action === 'link' ? items.find((i) => i.id === dec.itemId) : undefined;
     if (!item) {
-      item = { id: newId(), name: s.name, quantity: 0, unit: s.unit, threshold: 0, mode: 'count', preferredShopId: s.shopId, updatedAt: t };
+      item = { id: newId(), name: s.name, quantity: 0, unit: s.unit, threshold: 0, mode: 'count', preferredShopId: s.shopId, categoryId: guessCategory(s.name, { items, categories: d.categories }), updatedAt: t };
       items = [...items, item];
     }
     const target = item;
@@ -590,4 +590,38 @@ export function recordLoss(d: StockData, itemId: string, quantity: number, note?
     items: d.items.map((i) => (i.id === itemId ? { ...i, quantity: i.quantity + actual, updatedAt: t } : i)),
     history: [{ id: newId(), itemId, itemName: item.name, unit: item.unit, change: actual, reason: 'loss', note, at: t }, ...d.history],
   });
+}
+
+// ---- カテゴリの自動推測 ----
+// 1) 同じ家の似た名前の品目に付けたカテゴリ（家ごとの使い方を学ぶ）
+// 2) 一般的なキーワード → カテゴリ名の候補（家のカテゴリ名に含まれる語で照合）
+const CATEGORY_HINTS: [keywords: string[], categoryWords: string[]][] = [
+  [['シャンプー', 'リンス', 'コンディショナー', 'ボディソープ', 'ハンドソープ', '石鹸', 'せっけん', '歯', '歯ブラシ', '綿棒', 'マスク', '化粧', 'ひげ', 'カミソリ', '生理', 'ナプキン', 'おむつ', 'オムツ', '目薬', '薬', '絆創膏', 'ばんそうこう', '日焼け', 'コンタクト', 'ローション', 'クリーム'], ['衛生', 'ケア', '日用品']],
+  [['ペットフード', 'ペットシーツ', 'ドッグ', 'キャット', '猫', '犬', 'トイレ砂'], ['ペット', '日用品']],
+  [['ペーパー', 'ティッシュ', '洗剤', '柔軟剤', '漂白', 'ゴミ袋', 'ごみ袋', 'ラップ', 'ホイル', 'スポンジ', '電池', '乾電池', 'ふきん', 'キッチン', 'ハンガー', '殺虫', '虫よけ', 'カイロ', '消臭', '芳香', '掃除', 'クリーナー', 'フィルター', '袋', 'テープ', '電球'], ['日用品']],
+  [['冷凍'], ['冷凍', '食品']],
+  [['しょうゆ', '醤油', 'みそ', '味噌', '塩', '砂糖', '酢', 'みりん', '酒', '油', 'オイル', 'ソース', 'ケチャップ', 'マヨ', 'だし', 'コンソメ', 'こしょう', '胡椒', 'スパイス', 'ドレッシング', 'たれ', 'タレ', '小麦粉', '片栗粉', 'ごま', 'わさび', 'からし', 'つゆ'], ['調味料', '食品']],
+  [['水', 'お茶', '茶', 'コーヒー', 'ジュース', '牛乳', '豆乳', 'ビール', 'ワイン', '炭酸', '飲料'], ['飲料', '飲み物', '食品']],
+  [['米', 'パン', '麺', 'パスタ', 'うどん', 'そば', '卵', 'たまご', '肉', '魚', '野菜', '豆腐', '納豆', 'ハム', 'ベーコン', 'チーズ', 'ヨーグルト', 'バター', '缶詰', 'カレー', 'シリアル', 'お菓子', '菓子', 'ふりかけ', 'のり', '海苔', 'レトルト', 'インスタント', 'カップ'], ['食品']],
+];
+
+export function guessCategory(name: string, d: Pick<StockData, 'items' | 'categories'>, excludeId?: string): string | undefined {
+  const q = normalize(name);
+  if (!q || d.categories.length === 0) return undefined;
+  const live = new Set(d.categories.map((c) => c.id));
+  // 1) 似た名前の既存品目（完全一致 → 含む）
+  const same = d.items.filter((i) => i.id !== excludeId && i.categoryId && live.has(i.categoryId));
+  const hit =
+    same.find((i) => normalize(i.name) === q || normalize(i.reading ?? '') === q) ??
+    same.find((i) => { const n = normalize(i.name); return n.length >= 2 && (q.includes(n) || n.includes(q)); });
+  if (hit) return hit.categoryId;
+  // 2) キーワード
+  for (const [keys, catWords] of CATEGORY_HINTS) {
+    if (!keys.some((k) => q.includes(normalize(k)))) continue;
+    for (const w of catWords) {
+      const c = d.categories.find((x) => x.name.includes(w));
+      if (c) return c.id;
+    }
+  }
+  return undefined;
 }

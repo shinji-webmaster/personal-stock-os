@@ -1,7 +1,7 @@
 // AI に手伝ってもらう入力。アプリは AI を呼ばない（運営費ゼロ）。
 // 利用者が自分の AI にプロンプトを渡し、返ってきた JSON を貼り付けて、確認してから反映する。
 import {
-  completePurchase, findCandidates, newId, normalize, now, ROUGH, type Category, type Item, type Level, type StockData, type StockDecision,
+  completePurchase, findCandidates, guessCategory, newId, normalize, now, ROUGH, type Category, type Item, type Level, type StockData, type StockDecision,
 } from './model';
 
 export type AiKind = 'setup' | 'receipt';
@@ -134,7 +134,7 @@ export function applySetup(d: StockData, rows: SetupRow[], decisions: SetupDecis
       items = items.map((i) => (i.id === dec.itemId ? { ...i, quantity: i.mode === 'rough' ? ROUGH[r.level ?? 'ok'] : r.quantity, reading: i.reading ?? r.reading, updatedAt: t } : i));
       return;
     }
-    const c = categoryId(cats, r.category);
+    const c = r.category ? categoryId(cats, r.category) : { cats, id: guessCategory(r.name, { items, categories: cats }) };
     cats = c.cats;
     const tagIds = (r.tags ?? []).map((name) => {
       const hit = tags.find((x) => x.name === name);

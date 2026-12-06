@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FilterBar } from './FilterBar';
 import {
-  addShortMatchingToShopping, addTag, addToShopping, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
+  addShortMatchingToShopping, addTag, addToShopping, guessCategory, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
   isRough, level, recordLoss, searchItem, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
@@ -130,6 +130,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
   const [f, setF] = useState<Item>(item);
   const [loss, setLoss] = useState<{ qty: number; note: string } | null>(null);
   const isNew = !item.id;
+  const [catAuto, setCatAuto] = useState(isNew && !item.categoryId);
   const shopName = (id?: string) => data.shops.find((s) => s.id === id)?.name;
   const last = isNew ? undefined : lastShopId(data.history, item.id);
   const price = isNew ? undefined : lastPrice(data.history, item.id);
@@ -145,7 +146,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
     <Sheet title={isNew ? '品目を追加' : '品目を編集'} onClose={onClose}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="two name-row">
-          <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="例: 粗塩" required /></label>
+          <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => { const name = e.target.value; setF({ ...f, name, ...(catAuto ? { categoryId: guessCategory(name, data) } : {}) }); }} placeholder="例: 粗塩" required /></label>
           <label>よみ（検索用・任意）<input value={f.reading ?? ''} onChange={(e) => setF({ ...f, reading: e.target.value || undefined })} placeholder="例: あらじお" /></label>
         </div>
         <div className="seg" role="radiogroup" aria-label="管理のしかた">
@@ -173,21 +174,25 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
         <label>これを下回ったら買う<input type="number" inputMode="decimal" min={0} step="any" value={f.threshold} onChange={(e) => setF({ ...f, threshold: Number(e.target.value) })} /></label>
         </>
         )}
-        <div className="two">
-          <label>カテゴリ
-            <select value={f.categoryId ?? ''} onChange={(e) => setF({ ...f, categoryId: e.target.value || undefined })}>
-              <option value="">未分類</option>
-              {data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <label>よく買う店<ShopSelect data={data} value={f.preferredShopId} onChange={(v) => setF({ ...f, preferredShopId: v })} /></label>
+        <div className="field">
+          <span className="field-label">カテゴリ{catAuto && f.categoryId ? <small className="auto">（品名から自動で選びました）</small> : null}</span>
+          <div className="chips wrap" role="radiogroup" aria-label="カテゴリ">
+            {data.categories.map((c) => (
+              <button type="button" key={c.id} role="radio" aria-checked={f.categoryId === c.id} className={`chip ${f.categoryId === c.id ? 'on' : ''}`}
+                onClick={() => { setCatAuto(false); setF({ ...f, categoryId: f.categoryId === c.id ? undefined : c.id }); }}>{c.name}</button>
+            ))}
+          </div>
         </div>
+        <details className="more" open={!isNew && !!(f.preferredShopId || f.tagIds?.length || f.memo)}>
+          <summary>店・タグ・メモ（任意）</summary>
+        <label>よく買う店<ShopSelect data={data} value={f.preferredShopId} onChange={(v) => setF({ ...f, preferredShopId: v })} /></label>
         <TagPicker data={data} value={f.tagIds ?? []} onChange={(tagIds) => setF({ ...f, tagIds })} onCreate={(name) => {
           let id = '';
           update((d) => { const r = addTag(d, name); id = r.id; return r.data; });
           return id;
         }} />
         <label>メモ<input value={f.memo ?? ''} onChange={(e) => setF({ ...f, memo: e.target.value })} placeholder="銘柄やサイズ、いつも買うページのURLなど" /></label>
+        </details>
         {urlsIn(f.memo).map((u) => (
           <a key={u} className="memo-link" href={u} target="_blank" rel="noopener noreferrer">購入ページを開く ↗ <small>{new URL(u).hostname}</small></a>
         ))}

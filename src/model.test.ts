@@ -254,3 +254,20 @@ describe('連続タップ', () => {
     expect(d.history[0].change).toBe(3);
   });
 });
+
+import { guessCategory, applyTemplate as tpl } from './model';
+describe('カテゴリの自動推測', () => {
+  const d = tpl(emptyData());
+  const name = (id?: string) => d.categories.find((c) => c.id === id)?.name;
+  it('キーワードで推測', () => {
+    expect(name(guessCategory('ごま油', d))).toBe('調味料');
+    expect(name(guessCategory('キッチンペーパー', d))).toBe('日用品');
+    expect(name(guessCategory('化粧水', d))).toBe('衛生・ケア');
+    expect(name(guessCategory('納豆', d))).toBe('食品');
+    expect(guessCategory('ぬいぐるみ', d)).toBeUndefined();
+  });
+  it('家で付けたカテゴリを優先して学ぶ', () => {
+    const own = { ...d, items: [...d.items, { id: 'z', name: 'ドッグフード', quantity: 0, unit: '袋', threshold: 0, categoryId: 'other', updatedAt: '' }] };
+    expect(name(guessCategory('ドッグフード 小粒', own))).toBe('その他');
+  });
+});

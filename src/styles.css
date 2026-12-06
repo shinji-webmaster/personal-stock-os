@@ -228,3 +228,10 @@ button.row.hist { width: 100%; text-align: left; cursor: pointer; font: inherit;
 .ai-entry { margin: 0 0 .6rem; }
 .ai-open { display: flex; gap: .5rem; flex-wrap: wrap; }
 .ai-open .btn { text-decoration: none; color: var(--ink); border-color: var(--accent); }
+.field { display: grid; gap: .35rem; }
+.field-label { font-size: .85rem; color: var(--muted); }
+.field-label .auto { margin-left: .3rem; color: var(--accent); }
+.more { display: grid; gap: .75rem; }
+.more > summary { cursor: pointer; color: var(--accent); font-size: .9rem; font-weight: 600; padding: .2rem 0; }
+.more[open] > summary { margin-bottom: .5rem; }
+.more > *:not(summary) + * { margin-top: .75rem; }
