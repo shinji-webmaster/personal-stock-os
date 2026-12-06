@@ -320,3 +320,16 @@ describe('買い時の予測', () => {
     expect(guessDefaults('トイレットペーパー', base)).toMatchObject({ unit: 'ロール', mode: 'count' });
   });
 });
+
+describe('予測の品目ごとの補正', () => {
+  it('「まだある」で予測が長くなる', () => {
+    const base = tpl(emptyData());
+    const soy = base.items.find((i) => i.name === 'しょうゆ')!;
+    const h = (day: string) => ({ id: day, itemId: soy.id, itemName: 'しょうゆ', change: 1, reason: 'purchase' as const, at: `${day}T10:00:00.000Z` });
+    const d = { ...base, history: [h('2026-11-01'), h('2026-11-11'), h('2026-11-21')] };
+    const today = new Date('2026-12-01T10:00:00Z');
+    const s = snoozePrediction(d, soy.id, today);
+    const item = s.items.find((i) => i.id === soy.id)!;
+    expect(predict(item, s.history, today)!.expectedDays).toBeCloseTo(11.5);
+  });
+});

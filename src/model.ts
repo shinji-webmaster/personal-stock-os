@@ -17,6 +17,8 @@ export type Item = {
   memo?: string;
   /** 「そろそろ」の予測に「まだある」と答えた日時。この日までは予測で出さない */
   snoozeUntil?: string;
+  /** 予測の品目ごとの補正（1 = 補正なし）。「まだある」で長く、予測より早く切れたら短く学習する */
+  paceFactor?: number;
   updatedAt: string;
 };
 
@@ -240,8 +242,13 @@ export function removeCategory(d: StockData, id: string): StockData {
 export function addToShopping(d: StockData, itemId: string): StockData {
   const item = d.items.find((i) => i.id === itemId);
   if (!item || d.shoppingList.some((s) => s.itemId === itemId)) return d;
+  // 予測より早く足りなくなった → この品目は予測を短めに学習
+  const p = predict(item, d.history);
+  const early = p && p.remainDays > Math.max(3, p.expectedDays * 0.2);
+  const items = early ? d.items.map((i) => (i.id === itemId ? { ...i, paceFactor: Math.max(0.33, (i.paceFactor ?? 1) * 0.9), updatedAt: now() } : i)) : d.items;
   return touch({
     ...d,
+    items,
     shoppingList: [
       ...d.shoppingList,
       {
@@ -691,7 +698,7 @@ export function predict(item: Item, history: HistoryEntry[], today = new Date())
   if (span <= 0 || used <= 0) return undefined;
   const daysPerUnit = span / used;
   const last = ps[ps.length - 1];
-  const expectedDays = last.q * daysPerUnit;
+  const expectedDays = last.q * daysPerUnit * (item.paceFactor ?? 1);
   const sinceDays = (today.getTime() - last.t) / DAY;
   return { daysPerUnit, expectedDays, sinceDays, remainDays: expectedDays - sinceDays, purchases: ps.length };
 }
@@ -716,7 +723,8 @@ export function snoozePrediction(d: StockData, itemId: string, today = new Date(
   const p = predict(item, d.history, today);
   const days = Math.max(3, (p?.expectedDays ?? 10) * 0.3);
   const until = new Date(today.getTime() + days * DAY).toISOString();
-  return touch({ ...d, items: d.items.map((i) => (i.id === itemId ? { ...i, snoozeUntil: until, updatedAt: now() } : i)) });
+  const paceFactor = Math.min(3, (item.paceFactor ?? 1) * 1.15);
+  return touch({ ...d, items: d.items.map((i) => (i.id === itemId ? { ...i, snoozeUntil: until, paceFactor, updatedAt: now() } : i)) });
 }
 
 // ---- 品名から初期値を推測（単位・管理のしかた） ----
