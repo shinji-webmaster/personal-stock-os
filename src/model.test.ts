@@ -85,3 +85,29 @@ describe('JSON 読み込み', () => {
     expect(() => parseData({ foo: 1 })).toThrow();
   });
 });
+
+import { deleteItem, mergeData, removeShopping } from './model';
+
+describe('家族間の同期マージ', () => {
+  it('別々に追加した品目は両方残り、新しく更新した方が勝つ', async () => {
+    const base = withItems(item({ id: 'a', name: '牛乳', quantity: 1 }));
+    const phoneA = upsertItem(base, item({ id: 'b', name: '卵' }));
+    await new Promise((r) => setTimeout(r, 5));
+    const phoneB = changeQuantity(base, 'a', 2);
+    const m = mergeData(phoneA, phoneB);
+    expect(m.items.map((i) => i.name).sort()).toEqual(['卵', '牛乳']);
+    expect(m.items.find((i) => i.id === 'a')!.quantity).toBe(3);
+    expect(m.history).toHaveLength(1);
+  });
+
+  it('片方で削除したものは復活しない', async () => {
+    let base = withItems(item({ id: 'a', name: '牛乳', quantity: 1, threshold: 3 }));
+    base = addToShopping(base, 'a');
+    await new Promise((r) => setTimeout(r, 5));
+    const phoneA = deleteItem(base, 'a');
+    const phoneB = removeShopping(base, base.shoppingList[0].id);
+    const m = mergeData(phoneB, phoneA);
+    expect(m.items).toHaveLength(0);
+    expect(m.shoppingList).toHaveLength(0);
+  });
+});

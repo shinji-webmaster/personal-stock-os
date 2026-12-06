@@ -1,24 +1,170 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyData, type StockData } from './model';
-import { localStorageBackend, type StockStorage } from './storage';
+import { emptyData, mergeData, type StockData } from './model';
+import { localStorageBackend } from './storage';
+import * as drive from './drive';
 
-export function useStock(storage: StockStorage = localStorageBackend) {
+export type SyncStatus = 'off' | 'syncing' | 'ok' | 'needLogin' | 'error';
+
+export function useStock() {
   const [data, setData] = useState<StockData>(emptyData);
   const [ready, setReady] = useState(false);
+  const [driveState, setDriveState] = useState<drive.DriveState | null>(drive.loadDriveState);
+  const [status, setStatus] = useState<SyncStatus>(driveState ? 'needLogin' : 'off');
+  const [syncError, setSyncError] = useState('');
+  const [lastSynced, setLastSynced] = useState<string>('');
+
+  const dataRef = useRef(data);
+  const stateRef = useRef(driveState);
+  const dirty = useRef(false);
+  const busy = useRef(false);
   const loaded = useRef(false);
 
   useEffect(() => {
-    storage.load().then((d) => {
+    localStorageBackend.load().then((d) => {
       loaded.current = true;
+      dataRef.current = d;
       setData(d);
       setReady(true);
     });
-  }, [storage]);
+  }, []);
 
+  const apply = useCallback((d: StockData) => {
+    dataRef.current = d;
+    setData(d);
+    void localStorageBackend.save(d);
+  }, []);
+
+  const setDS = useCallback((s: drive.DriveState | null) => {
+    stateRef.current = s;
+    drive.saveDriveState(s);
+    setDriveState(s);
+  }, []);
+
+  const sync = useCallback(async () => {
+    const st = stateRef.current;
+    if (!st || busy.current) return;
+    if (!drive.hasToken()) return setStatus('needLogin');
+    busy.current = true;
+    setStatus('syncing');
+    try {
+      const meta = await drive.getMeta(st.fileId);
+      let d = dataRef.current;
+      let version = st.version;
+      if (meta.version !== st.version) {
+        d = mergeData(d, await drive.download(st.fileId));
+        apply(d);
+        version = meta.version;
+        dirty.current = true; // 手元の変更を含めて書き戻す
+      }
+      if (dirty.current) {
+        dirty.current = false;
+        version = (await drive.upload(st.fileId, d)).version;
+      }
+      setDS({ ...st, version });
+      setStatus('ok');
+      setSyncError('');
+      setLastSynced(new Date().toISOString());
+    } catch (e) {
+      setStatus(e instanceof drive.AuthExpired ? 'needLogin' : 'error');
+      setSyncError((e as Error).message);
+    } finally {
+      busy.current = false;
+    }
+  }, [apply, setDS]);
+
+  // 変更したら少し待って同期
+  const timer = useRef<number>(0);
+  const update = useCallback(
+    (fn: (d: StockData) => StockData) => {
+      const next = fn(dataRef.current);
+      if (next === dataRef.current) return;
+      apply(next);
+      dirty.current = true;
+      if (stateRef.current) {
+        clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void sync(), 1500);
+      }
+    },
+    [apply, sync],
+  );
+
+  // 画面に戻ったとき・1分ごとに家族の変更を取り込む
   useEffect(() => {
-    if (loaded.current) void storage.save(data);
-  }, [data, storage]);
+    const onVis = () => document.visibilityState === 'visible' && void sync();
+    document.addEventListener('visibilitychange', onVis);
+    const id = window.setInterval(() => document.visibilityState === 'visible' && void sync(), 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      clearInterval(id);
+    };
+  }, [sync]);
 
-  const update = useCallback((fn: (d: StockData) => StockData) => setData((d) => fn(d)), []);
-  return { data, update, ready, replace: setData };
+  /** 自分のドライブに保存を始める（既にファイルがあれば合わせて使う） */
+  const connectOwn = useCallback(async () => {
+    setStatus('syncing');
+    try {
+      await drive.signIn();
+      const found = await drive.findOwnFile();
+      if (found) {
+        const merged = mergeData(dataRef.current, await drive.download(found.id));
+        apply(merged);
+        const up = await drive.upload(found.id, merged);
+        setDS({ fileId: found.id, version: up.version, ownedByMe: true });
+      } else {
+        const made = await drive.createFile(dataRef.current);
+        setDS({ fileId: made.id, version: made.version, ownedByMe: true });
+      }
+      dirty.current = false;
+      setStatus('ok');
+      setSyncError('');
+      setLastSynced(new Date().toISOString());
+    } catch (e) {
+      setStatus('error');
+      setSyncError((e as Error).message);
+    }
+  }, [apply, setDS]);
+
+  /** 家族から共有されたファイルに参加する */
+  const joinShared = useCallback(async () => {
+    try {
+      const id = await drive.pickSharedFile();
+      if (!id) return;
+      setStatus('syncing');
+      const merged = mergeData(dataRef.current, await drive.download(id));
+      apply(merged);
+      const up = await drive.upload(id, merged);
+      setDS({ fileId: id, version: up.version, ownedByMe: false });
+      dirty.current = false;
+      setStatus('ok');
+      setSyncError('');
+      setLastSynced(new Date().toISOString());
+    } catch (e) {
+      setStatus('error');
+      setSyncError((e as Error).message);
+    }
+  }, [apply, setDS]);
+
+  const relogin = useCallback(async () => {
+    try {
+      await drive.signIn();
+      await sync();
+    } catch (e) {
+      setStatus('error');
+      setSyncError((e as Error).message);
+    }
+  }, [sync]);
+
+  const disconnect = useCallback(() => {
+    drive.signOut();
+    setDS(null);
+    setStatus('off');
+  }, [setDS]);
+
+  const replace = useCallback((d: StockData) => update(() => d), [update]);
+
+  return {
+    data, update, ready, replace,
+    sync: { status, error: syncError, lastSynced, driveState, connectOwn, joinShared, relogin, disconnect, now: sync },
+  };
 }
+export type SyncApi = ReturnType<typeof useStock>['sync'];

@@ -9,7 +9,7 @@ import { level } from './model';
 type Tab = 'inventory' | 'shopping' | 'history' | 'settings';
 
 export default function App() {
-  const { data, update, ready, replace } = useStock();
+  const { data, update, ready, replace, sync } = useStock();
   const [tab, setTab] = useState<Tab>('inventory');
   const shortCount = data.items.filter((i) => level(i) !== 'ok').length;
 
@@ -33,6 +33,12 @@ export default function App() {
         ))}
       </nav>
       <main className="content">
+        {sync.status === 'needLogin' && (
+          <div className="callout info">
+            <span>家族と共有中のデータを同期するには、もう一度ログインしてください。</span>
+            <button className="btn small" onClick={() => void sync.relogin()}>Google でログイン</button>
+          </div>
+        )}
         {!ready ? (
           <p className="empty">読み込み中…</p>
         ) : tab === 'inventory' ? (
@@ -42,7 +48,7 @@ export default function App() {
         ) : tab === 'history' ? (
           <HistoryTab data={data} />
         ) : (
-          <SettingsTab data={data} update={update} replace={replace} />
+          <SettingsTab data={data} update={update} replace={replace} sync={sync} />
         )}
       </main>
     </div>

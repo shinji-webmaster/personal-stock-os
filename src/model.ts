@@ -24,6 +24,7 @@ export type ShoppingEntry = {
   checked: boolean;
   price?: number;
   addedAt: string;
+  updatedAt?: string;
 };
 
 export type HistoryReason = 'purchase' | 'use' | 'adjust';
@@ -40,6 +41,8 @@ export type HistoryEntry = {
 };
 
 export type Shop = { id: string; name: string };
+/** 削除の記録（同期時に削除を復活させないため） */
+export type Tombstone = { id: string; at: string };
 export type Category = { id: string; name: string; order: number };
 
 export type StockData = {
@@ -50,6 +53,7 @@ export type StockData = {
   history: HistoryEntry[];
   shops: Shop[];
   categories: Category[];
+  tombstones: Tombstone[];
 };
 
 export type Level = 'out' | 'low' | 'ok';
@@ -72,6 +76,7 @@ export function emptyData(): StockData {
       { id: 'daily', name: '日用品', order: 2 },
       { id: 'other', name: 'その他', order: 3 },
     ],
+    tombstones: [],
   };
 }
 
@@ -159,12 +164,32 @@ export function upsertItem(d: StockData, item: Item): StockData {
   });
 }
 
+const bury = (d: StockData, ids: string[]): Tombstone[] => [
+  ...d.tombstones,
+  ...ids.map((id) => ({ id, at: now() })),
+];
+
 export function deleteItem(d: StockData, itemId: string): StockData {
+  const rows = d.shoppingList.filter((s) => s.itemId === itemId).map((s) => s.id);
   return touch({
     ...d,
     items: d.items.filter((i) => i.id !== itemId),
     shoppingList: d.shoppingList.filter((s) => s.itemId !== itemId),
+    tombstones: bury(d, [itemId, ...rows]),
   });
+}
+
+export function addShop(d: StockData, name: string): StockData {
+  return touch({ ...d, shops: [...d.shops, { id: newId(), name }] });
+}
+export function removeShop(d: StockData, id: string): StockData {
+  return touch({ ...d, shops: d.shops.filter((x) => x.id !== id), tombstones: bury(d, [id]) });
+}
+export function addCategory(d: StockData, name: string): StockData {
+  return touch({ ...d, categories: [...d.categories, { id: newId(), name, order: d.categories.length + 1 }] });
+}
+export function removeCategory(d: StockData, id: string): StockData {
+  return touch({ ...d, categories: d.categories.filter((x) => x.id !== id), tombstones: bury(d, [id]) });
 }
 
 /** 品目を買い物リストへ（既にあれば何もしない）。数量は不足数、なければ1 */
@@ -205,11 +230,11 @@ export function addFreeShopping(d: StockData, name: string, quantity: number, un
 }
 
 export function updateShopping(d: StockData, entry: ShoppingEntry): StockData {
-  return touch({ ...d, shoppingList: d.shoppingList.map((s) => (s.id === entry.id ? entry : s)) });
+  return touch({ ...d, shoppingList: d.shoppingList.map((s) => (s.id === entry.id ? { ...entry, updatedAt: now() } : s)) });
 }
 
 export function removeShopping(d: StockData, entryId: string): StockData {
-  return touch({ ...d, shoppingList: d.shoppingList.filter((s) => s.id !== entryId) });
+  return touch({ ...d, shoppingList: d.shoppingList.filter((s) => s.id !== entryId), tombstones: bury(d, [entryId]) });
 }
 
 /**
@@ -247,6 +272,7 @@ export function completePurchase(d: StockData): StockData {
     items,
     history: [...history, ...d.history],
     shoppingList: d.shoppingList.filter((s) => !s.checked),
+    tombstones: bury(d, done.map((s) => s.id)),
   });
 }
 
@@ -265,5 +291,44 @@ export function parseData(json: unknown): StockData {
     history: o.history ?? [],
     shops: o.shops ?? [],
     categories: o.categories?.length ? o.categories : base.categories,
+    tombstones: o.tombstones ?? [],
+  };
+}
+
+const stamp = (x: { updatedAt?: string; addedAt?: string; at?: string }) => x.updatedAt ?? x.addedAt ?? x.at ?? '';
+
+function mergeList<T extends { id: string }>(a: T[], b: T[], dead: Map<string, string>): T[] {
+  const out = new Map<string, T>();
+  for (const x of [...a, ...b]) {
+    const cur = out.get(x.id);
+    if (!cur || stamp(x as never) > stamp(cur as never)) out.set(x.id, x);
+  }
+  // 削除の記録より後に更新されたものだけ残す
+  return [...out.values()].filter((x) => {
+    const at = dead.get(x.id);
+    return !at || stamp(x as never) > at;
+  });
+}
+
+/**
+ * 家族の別端末で更新されたデータと手元のデータを合わせる。
+ * 品目・買い物行は新しく更新した方を採用、履歴は両方を残す、削除は削除記録で反映。
+ */
+export function mergeData(local: StockData, remote: StockData): StockData {
+  const dead = new Map<string, string>();
+  for (const t of [...local.tombstones, ...remote.tombstones]) {
+    if (!dead.has(t.id) || t.at > dead.get(t.id)!) dead.set(t.id, t.at);
+  }
+  const keepTomb = new Date(Date.now() - 90 * 864e5).toISOString(); // 90日より古い削除記録は捨てる
+  const history = mergeList(local.history, remote.history, new Map()).sort((x, y) => (x.at < y.at ? 1 : -1));
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    updatedAt: local.updatedAt > remote.updatedAt ? local.updatedAt : remote.updatedAt,
+    items: mergeList(local.items, remote.items, dead),
+    shoppingList: mergeList(local.shoppingList, remote.shoppingList, dead),
+    history,
+    shops: mergeList(local.shops, remote.shops, dead),
+    categories: mergeList(local.categories, remote.categories, dead).sort((x, y) => x.order - y.order),
+    tombstones: [...dead.entries()].filter(([, at]) => at > keepTomb).map(([id, at]) => ({ id, at })),
   };
 }

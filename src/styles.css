@@ -132,3 +132,5 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 .form label, .two > * { min-width: 0; }
 .form input, .form select { width: 100%; }
 .row-main .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.callout.info { background: var(--yellow-bg); }
+.hint.error { color: var(--red); }
