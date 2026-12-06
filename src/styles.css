@@ -186,3 +186,17 @@ h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
 @media (max-width: 380px) { .tab { font-size: .68rem; } }
 .form label.toggle { display: flex; align-items: center; gap: .5rem; }
 .stepper { user-select: none; -webkit-user-select: none; } .stepper button:focus:not(:focus-visible) { outline: none; }
+/* ざっくり管理 */
+.rough { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+.rough button { border: 0; background: var(--bg); padding: .55rem .55rem; font-size: .78rem; cursor: pointer; color: var(--muted); min-height: 2.6rem; }
+.rough button + button { border-left: 1px solid var(--line); }
+.rough button.on { font-weight: 800; }
+.rough .r-ok.on { background: var(--green-bg); color: var(--green); }
+.rough .r-low.on { background: var(--yellow-bg); color: var(--yellow); }
+.rough .r-out.on { background: var(--red-bg); color: var(--red); }
+.rough.wide button { flex: 1; font-size: .95rem; }
+.seg { display: flex; background: var(--bg); border-radius: .7rem; padding: .2rem; }
+.seg button { flex: 1; border: 0; background: none; padding: .5rem; border-radius: .55rem; cursor: pointer; color: var(--muted); }
+.seg button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.memo-link { color: var(--accent); font-size: .9rem; }
+.memo-link small { color: var(--muted); margin-left: .3rem; }

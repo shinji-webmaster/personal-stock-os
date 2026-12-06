@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { FilterBar } from './FilterBar';
 import {
   addShortMatchingToShopping, addTag, addToShopping, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
-  level, newId, shortage, sortItems, upsertItem, type Item, type SortMode,
+  isRough, level, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
 
@@ -14,6 +14,7 @@ const SORTS: { id: SortMode; label: string }[] = [
 ];
 
 const LEVEL_LABEL = { out: 'なし', low: '少ない', ok: '十分' } as const;
+const ROUGH_ORDER: Level[] = ['ok', 'low', 'out'];
 
 export function InventoryTab({ data, update, goShopping }: TabProps & { goShopping: () => void }) {
   const [sort, setSort] = useState<SortMode>('shortage');
@@ -85,18 +86,26 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
                   <span className="name">{i.name}</span>
                   <span className="gauge" aria-hidden><span style={{ width: `${fillRatio(i) * 100}%` }} /></span>
                   <span className="sub">
-                    <span className={`pill ${lv}`}>{LEVEL_LABEL[lv]}</span>
-                    {i.threshold > 0 && <> 目安 {fmtNum(i.threshold)}{i.unit}</>}
+                    <span className={`pill ${lv}`}>{isRough(i) ? ROUGH_LABEL[lv] : LEVEL_LABEL[lv]}</span>
+                    {!isRough(i) && i.threshold > 0 && <> 目安 {fmtNum(i.threshold)}{i.unit}</>}
                     {shortage(i) > 0 && <> ・あと {fmtNum(shortage(i))}{i.unit}</>}
                     {inList.has(i.id) && <> ・🛒済</>}
                     {i.tagIds?.map((t) => { const n = data.tags.find((x) => x.id === t)?.name; return n ? <span key={t} className="mini-tag">#{n}</span> : null; })}
                   </span>
                 </button>
+                {isRough(i) ? (
+                  <div className="rough" role="radiogroup" aria-label={`${i.name}の残り具合`}>
+                    {ROUGH_ORDER.map((l) => (
+                      <button key={l} role="radio" aria-checked={lv === l} className={`r-${l} ${lv === l ? 'on' : ''}`} onClick={() => update((d) => setRough(d, i.id, l))}>{ROUGH_LABEL[l]}</button>
+                    ))}
+                  </div>
+                ) : (
                 <div className="stepper">
                   <button aria-label={`${i.name}を1減らす`} onClick={() => update((d) => changeQuantity(d, i.id, -1))}>−</button>
                   <span className="qty">{fmtNum(i.quantity)}<small>{i.unit}</small></span>
                   <button aria-label={`${i.name}を1増やす`} onClick={() => update((d) => changeQuantity(d, i.id, 1))}>＋</button>
                 </div>
+                )}
               </li>,
             ];
           })}
@@ -136,6 +145,21 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
     <Sheet title={isNew ? '品目を追加' : '品目を編集'} onClose={onClose}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="例: 牛乳" required /></label>
+        <div className="seg" role="radiogroup" aria-label="管理のしかた">
+          <button type="button" role="radio" aria-checked={!isRough(f)} className={!isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'count', quantity: isRough(f) ? 0 : f.quantity })}>数で管理</button>
+          <button type="button" role="radio" aria-checked={isRough(f)} className={isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'rough', quantity: ROUGH.ok })}>ざっくり管理</button>
+        </div>
+        {isRough(f) ? (
+          <>
+            <div className="rough wide" role="radiogroup" aria-label="今の残り具合">
+              {ROUGH_ORDER.map((l) => (
+                <button type="button" key={l} role="radio" aria-checked={level(f) === l} className={`r-${l} ${level(f) === l ? 'on' : ''}`} onClick={() => setF({ ...f, quantity: ROUGH[l] })}>{ROUGH_LABEL[l]}</button>
+              ))}
+            </div>
+            <p className="hint">調味料や洗剤など、数えにくい物向け。「もうすぐ」「なし」で買い足しが必要になります。</p>
+          </>
+        ) : (
+        <>
         <div className="two">
           <label>今ある数<input type="number" inputMode="decimal" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: Number(e.target.value) })} /></label>
           <label>単位
@@ -144,6 +168,8 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
           </label>
         </div>
         <label>これを下回ったら買う<input type="number" inputMode="decimal" min={0} step="any" value={f.threshold} onChange={(e) => setF({ ...f, threshold: Number(e.target.value) })} /></label>
+        </>
+        )}
         <div className="two">
           <label>カテゴリ
             <select value={f.categoryId ?? ''} onChange={(e) => setF({ ...f, categoryId: e.target.value || undefined })}>
@@ -158,7 +184,10 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
           update((d) => { const r = addTag(d, name); id = r.id; return r.data; });
           return id;
         }} />
-        <label>メモ<input value={f.memo ?? ''} onChange={(e) => setF({ ...f, memo: e.target.value })} placeholder="銘柄やサイズなど" /></label>
+        <label>メモ<input value={f.memo ?? ''} onChange={(e) => setF({ ...f, memo: e.target.value })} placeholder="銘柄やサイズ、いつも買うページのURLなど" /></label>
+        {urlsIn(f.memo).map((u) => (
+          <a key={u} className="memo-link" href={u} target="_blank" rel="noopener noreferrer">購入ページを開く ↗ <small>{new URL(u).hostname}</small></a>
+        ))}
 
         {!isNew && (last || price != null) && (
           <p className="hint">前回: {shopName(last) ?? '店不明'} {yen(price)}</p>

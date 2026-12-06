@@ -6,7 +6,9 @@ export type Item = {
   name: string;
   quantity: number;
   unit: string;
-  threshold: number; // これを下回ったら買う
+  threshold: number; // これを下回ったら買う（ざっくり管理では使わない）
+  /** count: 数で管理 / rough: まだある・もうすぐ・なし の3段階（数は 2/1/0 で持つ） */
+  mode?: 'count' | 'rough';
   categoryId?: string;
   tagIds?: string[];
   preferredShopId?: string;
@@ -94,9 +96,14 @@ export function emptyData(): StockData {
 }
 
 /** 不足数（しきい値 − 現在数、0未満は0） */
-export const shortage = (i: Item) => Math.max(0, i.threshold - i.quantity);
+export const shortage = (i: Item) => (isRough(i) ? 0 : Math.max(0, i.threshold - i.quantity));
+
+export const ROUGH = { ok: 2, low: 1, out: 0 } as const;
+export const ROUGH_LABEL: Record<Level, string> = { ok: 'まだある', low: 'もうすぐ', out: 'なし' };
+export const isRough = (i: Item) => i.mode === 'rough';
 
 export function level(i: Item): Level {
+  if (isRough(i)) return i.quantity <= 0 ? 'out' : i.quantity < ROUGH.ok ? 'low' : 'ok';
   if (i.threshold <= 0) return i.quantity <= 0 ? 'low' : 'ok';
   if (i.quantity <= 0) return 'out';
   if (i.quantity < i.threshold) return 'low';
@@ -107,6 +114,7 @@ const levelRank: Record<Level, number> = { out: 0, low: 1, ok: 2 };
 
 /** 在庫の充足率（ゲージ表示用 0〜1） */
 export function fillRatio(i: Item): number {
+  if (isRough(i)) return i.quantity / ROUGH.ok;
   if (i.threshold <= 0) return i.quantity > 0 ? 1 : 0;
   return Math.min(1, i.quantity / (i.threshold * 2));
 }
@@ -165,6 +173,13 @@ export function changeQuantity(d: StockData, itemId: string, delta: number): Sto
       ...d.history,
     ],
   });
+}
+
+/** ざっくり管理の状態を変える。下げたときは「使用」として履歴に残す */
+export function setRough(d: StockData, itemId: string, lv: Level): StockData {
+  const item = d.items.find((i) => i.id === itemId);
+  if (!item) return d;
+  return changeQuantity(d, itemId, ROUGH[lv] - item.quantity);
 }
 
 export function upsertItem(d: StockData, item: Item): StockData {
@@ -268,7 +283,7 @@ export function completePurchase(d: StockData): StockData {
       items = [...items, item];
     }
     const target = item;
-    items = items.map((i) => (i.id === target.id ? { ...i, quantity: i.quantity + s.quantity, updatedAt: t } : i));
+    items = items.map((i) => (i.id === target.id ? { ...i, quantity: isRough(i) ? ROUGH.ok : i.quantity + s.quantity, updatedAt: t } : i));
     history.push({
       id: newId(),
       itemId: target.id,
@@ -422,13 +437,13 @@ const toLocalMonth = (iso: string) => {
 };
 
 // ---- 初回の初期値 ----
-type Tpl = [name: string, unit: string, threshold: number, cat: string, tags?: string[]];
+type Tpl = [name: string, unit: string, threshold: number, cat: string, tags?: string[], rough?: boolean];
 const TEMPLATE: Tpl[] = [
   ['お米', 'kg', 2, 'food'], ['牛乳', '本', 1, 'food'], ['卵', 'パック', 1, 'food'], ['食パン', '袋', 1, 'food'],
-  ['しょうゆ', '本', 1, 'seasoning'], ['砂糖', '袋', 1, 'seasoning'], ['塩', '袋', 1, 'seasoning'], ['サラダ油', '本', 1, 'seasoning'],
+  ['しょうゆ', '本', 1, 'seasoning', [], true], ['砂糖', '袋', 1, 'seasoning', [], true], ['塩', '袋', 1, 'seasoning', [], true], ['サラダ油', '本', 1, 'seasoning', [], true],
   ['トイレットペーパー', 'ロール', 6, 'daily', ['まとめ買い']], ['ティッシュ', '箱', 2, 'daily', ['まとめ買い']],
-  ['食器用洗剤', '本', 1, 'daily'], ['洗濯用洗剤', '本', 1, 'daily'], ['ゴミ袋', '袋', 1, 'daily'], ['ラップ', '本', 1, 'daily'],
-  ['シャンプー', '本', 1, 'care'], ['歯みがき粉', '本', 1, 'care'], ['ハンドソープ', '本', 1, 'care'],
+  ['食器用洗剤', '本', 1, 'daily', [], true], ['洗濯用洗剤', '本', 1, 'daily', [], true], ['ゴミ袋', '袋', 1, 'daily'], ['ラップ', '本', 1, 'daily'],
+  ['シャンプー', '本', 1, 'care', [], true], ['歯みがき粉', '本', 1, 'care', [], true], ['ハンドソープ', '本', 1, 'care', [], true],
   ['日焼け止め', '本', 1, 'care', ['夏']], ['虫よけ', '本', 1, 'daily', ['夏']], ['カイロ', '袋', 1, 'daily', ['冬']],
 ];
 const TEMPLATE_CATEGORIES: Category[] = [
@@ -444,15 +459,18 @@ export const TEMPLATE_PREVIEW = TEMPLATE.map((t) => t[0]);
 export function applyTemplate(d: StockData): StockData {
   let data: StockData = { ...d, categories: TEMPLATE_CATEGORIES };
   const t = now();
-  for (const [name, unit, threshold, cat, tags] of TEMPLATE) {
+  for (const [name, unit, threshold, cat, tags, rough] of TEMPLATE) {
     const tagIds: string[] = [];
     for (const tn of tags ?? []) {
       const r = addTag(data, tn);
       data = r.data;
       tagIds.push(r.id);
     }
-    data = { ...data, items: [...data.items, { id: newId(), name, quantity: 0, unit, threshold, categoryId: cat, tagIds, updatedAt: t }] };
+    data = { ...data, items: [...data.items, { id: newId(), name, quantity: rough ? ROUGH.ok : 0, unit, threshold, categoryId: cat, tagIds, mode: rough ? 'rough' : 'count', updatedAt: t }] };
   }
   return touch({ ...data, setupDone: true });
 }
 export const finishSetup = (d: StockData): StockData => touch({ ...d, setupDone: true });
+
+/** メモ内の URL を取り出す（購入ページなどを開けるように） */
+export const urlsIn = (text?: string) => (text?.match(/https?:\/\/[^\s]+/g) ?? []).slice(0, 3);

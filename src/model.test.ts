@@ -157,3 +157,25 @@ describe('初期値とホーム集計', () => {
     expect(s).toMatchObject({ out: 0, ok: 2, monthSpend: 200, monthCount: 1 });
   });
 });
+
+import { setRough, urlsIn } from './model';
+
+describe('ざっくり管理', () => {
+  it('まだある/もうすぐ/なし で不足判定し、購入完了で「まだある」に戻る', () => {
+    let d = withItems(item({ id: 's', name: 'しょうゆ', mode: 'rough', quantity: 2 }));
+    expect(level(d.items[0])).toBe('ok');
+    d = setRough(d, 's', 'low');
+    expect(level(d.items[0])).toBe('low');
+    expect(d.history[0]).toMatchObject({ reason: 'use', change: -1 });
+    d = setRough(d, 's', 'out');
+    d = addToShopping(d, 's');
+    expect(d.shoppingList[0].quantity).toBe(1);
+    d = { ...d, shoppingList: d.shoppingList.map((x) => ({ ...x, checked: true })) };
+    d = completePurchase(d);
+    expect(d.items[0].quantity).toBe(2);
+    expect(level(d.items[0])).toBe('ok');
+  });
+  it('メモからURLを取り出す', () => {
+    expect(urlsIn('いつもの https://example.com/a?b=1 これ')).toEqual(['https://example.com/a?b=1']);
+  });
+});

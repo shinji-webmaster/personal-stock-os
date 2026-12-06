@@ -1,9 +1,10 @@
-import { level, shortage, sortItems, summary } from '../model';
+import { isRough, level, shortage, sortItems, summary } from '../model';
 import { fmtDate, fmtNum, yen, type TabProps } from './common';
 
 export function HomeTab({ data, go }: TabProps & { go: (t: 'inventory' | 'shopping' | 'history') => void }) {
   const s = summary(data);
-  const short = sortItems(data.items.filter((i) => level(i) !== 'ok'), 'shortage', data).slice(0, 5);
+  const short = sortItems(data.items.filter((i) => level(i) !== 'ok'), 'shortage', data).slice(0, 8);
+  const inList = new Set(data.shoppingList.map((x) => x.itemId));
   const recent = data.history.filter((h) => h.reason === 'purchase').slice(0, 5);
   const shopName = (id?: string) => data.shops.find((x) => x.id === id)?.name;
   const unit = (id: string) => data.items.find((i) => i.id === id)?.unit ?? '';
@@ -49,11 +50,11 @@ export function HomeTab({ data, go }: TabProps & { go: (t: 'inventory' | 'shoppi
       )}
 
       <div className="card">
-        <div className="card-head"><h2>足りない物</h2><button className="link" onClick={() => go('inventory')}>すべて見る</button></div>
-        {short.length === 0 ? <p className="hint">足りない物はありません。</p> : (
+        <div className="card-head"><h2>今日やること</h2><button className="link" onClick={() => go('inventory')}>在庫を見る</button></div>
+        {short.length === 0 ? <p className="hint">切れそうな物はありません。</p> : (
           <ul className="simple">
             {short.map((i) => (
-              <li key={i.id}><span className={`dot ${level(i)}`} />{i.name}<span className="right">あと {fmtNum(shortage(i) || 1)}{i.unit}</span></li>
+              <li key={i.id}><span className={`dot ${level(i)}`} />{i.name}{level(i) === 'out' ? 'が切れています' : 'がもうすぐ切れます'}<span className="right">{inList.has(i.id) ? '🛒済' : isRough(i) ? '' : `あと ${fmtNum(shortage(i) || 1)}${i.unit}`}</span></li>
             ))}
           </ul>
         )}
