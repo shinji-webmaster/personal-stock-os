@@ -40,7 +40,7 @@ export function ShoppingTab({ data, update }: TabProps) {
         <div className="suggest" aria-label="在庫の品目から選ぶ">
           <span className="hint">在庫の品目から：</span>
           {candidates.map((i) => (
-            <button key={i.id} className="chip" disabled={inList.has(i.id)} onClick={() => { update((d) => addToShopping(d, i.id)); setName(''); }}>
+            <button key={i.id} className="chip" disabled={inList.has(i.id)} onClick={() => { update((d) => addToShopping(d, i.id), `${i.name}を買い物リストに入れました`); setName(''); }}>
               {inList.has(i.id) ? '✓ ' : '＋ '}{i.name}
             </button>
           ))}
@@ -51,7 +51,7 @@ export function ShoppingTab({ data, update }: TabProps) {
       {addable > 0 && (
         <div className="callout">
           <span>この条件で足りない物があと <b>{addable}</b> 件あります</span>
-          <button className="btn small" onClick={() => update((d) => addShortMatchingToShopping(d, filter))}>リストに追加</button>
+          <button className="btn small" onClick={() => update((d) => addShortMatchingToShopping(d, filter), '足りない物をリストに入れました')}>リストに追加</button>
         </div>
       )}
 
@@ -78,7 +78,7 @@ export function ShoppingTab({ data, update }: TabProps) {
                     </span>
                     <ShopSelect data={data} value={s.shopId} onChange={(v) => set(s, { shopId: v })} />
                     <input className="price" type="number" inputMode="numeric" placeholder="金額" value={s.price ?? ''} onChange={(e) => set(s, { price: e.target.value === '' ? undefined : Number(e.target.value) })} aria-label="金額（任意）" />
-                    <button type="button" className="icon-btn" aria-label={`${s.name}をリストから外す`} onClick={() => update((d) => removeShopping(d, s.id))}>✕</button>
+                    <button type="button" className="icon-btn" aria-label={`${s.name}をリストから外す`} onClick={() => update((d) => removeShopping(d, s.id), `${s.name}をリストから外しました`)}>✕</button>
                   </div>
                 </li>
               ))}
@@ -90,7 +90,7 @@ export function ShoppingTab({ data, update }: TabProps) {
       {data.shoppingList.length > 0 && (
         <div className="bottom-bar">
           <span>{checked} / {data.shoppingList.length} 件をカゴに入れた</span>
-          <button className="btn primary" disabled={checked === 0} onClick={() => (needsDecision(data).length ? setReviewing(true) : update((d) => completePurchase(d)))}>購入完了（在庫に反映）</button>
+          <button className="btn primary" disabled={checked === 0} onClick={() => (needsDecision(data).length ? setReviewing(true) : update((d) => completePurchase(d), `${checked}品を在庫と履歴に反映しました`))}>購入完了（在庫に反映）</button>
         </div>
       )}
       {reviewing && <ReviewSheet tab={{ data, update }} onClose={() => setReviewing(false)} />}
@@ -127,7 +127,7 @@ function ReviewSheet({ tab: { data, update }, onClose }: { tab: TabProps; onClos
       </ul>
       <div className="actions">
         <button className="btn ghost" onClick={onClose}>戻る</button>
-        <button className="btn primary" onClick={() => { update((d) => completePurchase(d, dec)); onClose(); }}>購入完了</button>
+        <button className="btn primary" onClick={() => { update((d) => completePurchase(d, dec), '購入を在庫と履歴に反映しました'); onClose(); }}>購入完了</button>
       </div>
     </Sheet>
   );

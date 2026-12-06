@@ -15,6 +15,8 @@ export type Item = {
   tagIds?: string[];
   preferredShopId?: string;
   memo?: string;
+  /** 「そろそろ」の予測に「まだある」と答えた日時。この日までは予測で出さない */
+  snoozeUntil?: string;
   updatedAt: string;
 };
 
@@ -624,4 +626,113 @@ export function guessCategory(name: string, d: Pick<StockData, 'items' | 'catego
     }
   }
   return undefined;
+}
+
+// ---- 取り消し ----
+type Ent = { id: string; updatedAt?: string };
+const LISTS = ['items', 'shoppingList', 'history', 'shops', 'categories', 'tags', 'savedViews'] as const;
+
+/**
+ * 操作の取り消し。before→after で変わった物だけを、今のデータ(cur)上で元に戻す。
+ * 取り消しの後に同期で入った家族の変更は消さない。戻した物は今の時刻で更新扱いにし、
+ * すでに同期された削除記録より新しくして、マージで復活が負けないようにする。
+ */
+export function undoChange(before: StockData, after: StockData, cur: StockData): StockData {
+  // 削除記録と同じ時刻だと復活が負けるので、必ずそれより後にする
+  const t = new Date(Math.max(Date.now(), ...cur.tombstones.map((x) => new Date(x.at).getTime() + 1))).toISOString();
+  const out = { ...cur } as StockData;
+  const newDead: string[] = [];
+  const revived = new Set<string>();
+  for (const key of LISTS) {
+    const b = new Map((before[key] as Ent[]).map((x) => [x.id, x]));
+    const a = new Map((after[key] as Ent[]).map((x) => [x.id, x]));
+    let list = [...(cur[key] as Ent[])];
+    for (const [id, bx] of b) {
+      const ax = a.get(id);
+      if (ax && JSON.stringify(ax) === JSON.stringify(bx)) continue; // 変わっていない
+      const restored = { ...bx, updatedAt: t };
+      revived.add(id);
+      list = list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? restored : x)) : [...list, restored];
+    }
+    for (const id of a.keys()) {
+      if (b.has(id)) continue; // 操作で新しくできた物は消す
+      list = list.filter((x) => x.id !== id);
+      newDead.push(id);
+    }
+    (out as Record<string, unknown>)[key] = list;
+  }
+  out.history = [...out.history].sort((x, y) => (x.at < y.at ? 1 : -1));
+  out.tombstones = [...cur.tombstones.filter((x) => !revived.has(x.id)), ...newDead.map((id) => ({ id, at: t }))];
+  out.updatedAt = t;
+  return out;
+}
+
+// ---- 買い時の予測 ----
+export type Prediction = { daysPerUnit: number; expectedDays: number; sinceDays: number; remainDays: number; purchases: number };
+const DAY = 864e5;
+
+/**
+ * 購入履歴から、次に切れるまでの目安を出す。購入が3回以上ある品目だけ。
+ * まとめ買いを考えて「1つあたり何日もつか」で計算する（2本買えば2倍もつ）。
+ */
+export function predict(item: Item, history: HistoryEntry[], today = new Date()): Prediction | undefined {
+  // 同じ日の購入はまとめる
+  const byDay = new Map<string, { t: number; q: number }>();
+  for (const h of history) {
+    if (h.itemId !== item.id || h.reason !== 'purchase' || h.change <= 0) continue;
+    const k = h.at.slice(0, 10);
+    const cur = byDay.get(k);
+    byDay.set(k, { t: Math.min(cur?.t ?? Infinity, new Date(h.at).getTime()), q: (cur?.q ?? 0) + h.change });
+  }
+  const ps = [...byDay.values()].sort((a, b) => a.t - b.t);
+  if (ps.length < 3) return undefined;
+  const span = (ps[ps.length - 1].t - ps[0].t) / DAY;
+  const used = ps.slice(0, -1).reduce((a, b) => a + b.q, 0);
+  if (span <= 0 || used <= 0) return undefined;
+  const daysPerUnit = span / used;
+  const last = ps[ps.length - 1];
+  const expectedDays = last.q * daysPerUnit;
+  const sinceDays = (today.getTime() - last.t) / DAY;
+  return { daysPerUnit, expectedDays, sinceDays, remainDays: expectedDays - sinceDays, purchases: ps.length };
+}
+
+/** 予測で「そろそろ」か（残り2割、または3日以内）。足りない物・リスト済み・「まだある」中は除く */
+export function predictedSoon(d: StockData, today = new Date()): { item: Item; p: Prediction }[] {
+  const inList = new Set(d.shoppingList.map((s) => s.itemId));
+  const out: { item: Item; p: Prediction }[] = [];
+  for (const item of d.items) {
+    if (level(item) !== 'ok' || inList.has(item.id)) continue;
+    if (item.snoozeUntil && item.snoozeUntil > today.toISOString()) continue;
+    const p = predict(item, d.history, today);
+    if (p && p.remainDays <= Math.max(3, p.expectedDays * 0.2)) out.push({ item, p });
+  }
+  return out.sort((a, b) => a.p.remainDays - b.p.remainDays);
+}
+
+/** 予測に「まだある」と答える。もつ日数の3割（最低3日）だけ先送り */
+export function snoozePrediction(d: StockData, itemId: string, today = new Date()): StockData {
+  const item = d.items.find((i) => i.id === itemId);
+  if (!item) return d;
+  const p = predict(item, d.history, today);
+  const days = Math.max(3, (p?.expectedDays ?? 10) * 0.3);
+  const until = new Date(today.getTime() + days * DAY).toISOString();
+  return touch({ ...d, items: d.items.map((i) => (i.id === itemId ? { ...i, snoozeUntil: until, updatedAt: now() } : i)) });
+}
+
+// ---- 品名から初期値を推測（単位・管理のしかた） ----
+const UNIT_HINTS: [string[], string][] = [
+  [['トイレットペーパー', 'キッチンペーパー'], 'ロール'], [['ティッシュ'], '箱'], [['卵', 'たまご'], 'パック'], [['米'], 'kg'],
+  [['牛乳', '豆乳', '油', 'しょうゆ', '醤油', 'みりん', '酢', 'ソース', 'ケチャップ', 'マヨ', 'ドレッシング', '洗剤', '柔軟剤', 'シャンプー', 'リンス', 'ソープ', 'ラップ', 'ホイル', '水', 'お茶', 'ジュース', 'ビール'], '本'],
+  [['パン', 'ゴミ袋', 'ごみ袋', '砂糖', '塩', '小麦粉', 'カイロ', 'パスタ', 'お菓子'], '袋'], [['納豆', '豆腐', 'ヨーグルト', 'ハム', 'ベーコン'], 'パック'], [['電池'], '個'],
+];
+const ROUGH_HINTS = ['しょうゆ', '醤油', 'みそ', '味噌', '塩', '砂糖', '酢', 'みりん', '油', 'オイル', 'ソース', 'ケチャップ', 'マヨ', 'だし', 'こしょう', '胡椒', 'ドレッシング', '小麦粉', '片栗粉', '洗剤', '柔軟剤', '漂白', 'シャンプー', 'リンス', 'コンディショナー', 'ソープ', '歯みがき', '歯磨き', 'ハンドソープ', '日焼け'];
+
+export function guessDefaults(name: string, d: Pick<StockData, 'items' | 'categories'>): { categoryId?: string; unit?: string; mode?: 'count' | 'rough' } {
+  const q = normalize(name);
+  if (!q) return {};
+  const same = d.items.find((i) => normalize(i.name) === q || normalize(i.reading ?? '') === q);
+  if (same) return { categoryId: same.categoryId, unit: same.unit, mode: same.mode ?? 'count' };
+  const unit = UNIT_HINTS.find(([ks]) => ks.some((k) => q.includes(normalize(k))))?.[1];
+  const mode = ROUGH_HINTS.some((k) => q.includes(normalize(k))) ? 'rough' : 'count';
+  return { categoryId: guessCategory(name, d), unit, mode };
 }

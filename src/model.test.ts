@@ -271,3 +271,52 @@ describe('カテゴリの自動推測', () => {
     expect(name(guessCategory('ドッグフード 小粒', own))).toBe('その他');
   });
 });
+
+import { undoChange, mergeData as merge2, completePurchase as cp, addToShopping as ats, deleteItem as del } from './model';
+describe('取り消し', () => {
+  it('購入完了を取り消すと在庫・履歴・リストが戻り、後から入った家族の変更は残る', () => {
+    let d = tpl(emptyData());
+    const milk = d.items.find((i) => i.name === '牛乳')!;
+    d = ats(d, milk.id);
+    d = { ...d, shoppingList: d.shoppingList.map((s) => ({ ...s, checked: true })) };
+    const after = cp(d);
+    const family = { ...after, items: after.items.map((i) => (i.name === '卵' ? { ...i, quantity: 9, updatedAt: '2999-01-01' } : i)) };
+    const u = undoChange(d, after, family);
+    expect(u.items.find((i) => i.id === milk.id)!.quantity).toBe(milk.quantity);
+    expect(u.history).toHaveLength(0);
+    expect(u.shoppingList).toHaveLength(1);
+    expect(u.items.find((i) => i.name === '卵')!.quantity).toBe(9);
+  });
+  it('削除の取り消しは、同期済みの削除記録に勝つ', () => {
+    const d = tpl(emptyData());
+    const id = d.items[0].id;
+    const after = del(d, id);
+    const u = undoChange(d, after, after);
+    expect(merge2(u, after).items.some((i) => i.id === id)).toBe(true);
+  });
+});
+
+import { predict, predictedSoon, snoozePrediction, guessDefaults } from './model';
+describe('買い時の予測', () => {
+  const base = tpl(emptyData());
+  const soy = base.items.find((i) => i.name === 'しょうゆ')!;
+  const h = (day: string, q = 1) => ({ id: day, itemId: soy.id, itemName: 'しょうゆ', change: q, reason: 'purchase' as const, at: `${day}T10:00:00.000Z` });
+  it('購入3回未満は予測しない', () => {
+    expect(predict(soy, [h('2026-11-01'), h('2026-11-11')])).toBeUndefined();
+  });
+  it('1本10日ペース、最後に2本買えば20日もつ', () => {
+    const p = predict(soy, [h('2026-11-01'), h('2026-11-11'), h('2026-11-21', 2)], new Date('2026-12-06T10:00:00Z'))!;
+    expect(Math.round(p.expectedDays)).toBe(20);
+    expect(Math.round(p.remainDays)).toBe(5);
+  });
+  it('そろそろの判定と「まだある」で先送り', () => {
+    const d = { ...base, history: [h('2026-11-01'), h('2026-11-11'), h('2026-11-21')] };
+    const today = new Date('2026-12-01T10:00:00Z');
+    expect(predictedSoon(d, today).map((x) => x.item.name)).toEqual(['しょうゆ']);
+    expect(predictedSoon(snoozePrediction(d, soy.id, today), today)).toHaveLength(0);
+  });
+  it('品名から単位と管理のしかたを推測', () => {
+    expect(guessDefaults('ごま油', base)).toMatchObject({ unit: '本', mode: 'rough' });
+    expect(guessDefaults('トイレットペーパー', base)).toMatchObject({ unit: 'ロール', mode: 'count' });
+  });
+});

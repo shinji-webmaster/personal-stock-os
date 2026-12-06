@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import type { StockData } from '../model';
 
-export type TabProps = { data: StockData; update: (fn: (d: StockData) => StockData) => void };
+/** label を渡すと、画面下に「取り消す」を出す */
+export type Update = (fn: (d: StockData) => StockData, label?: string) => void;
+export type TabProps = { data: StockData; update: Update };
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { FilterBar } from './FilterBar';
 import {
-  addShortMatchingToShopping, addTag, addToShopping, guessCategory, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
+  addShortMatchingToShopping, addTag, addToShopping, guessDefaults, matchItem, type Filter, changeQuantity, deleteItem, fillRatio, lastPrice, lastShopId,
   isRough, level, recordLoss, searchItem, newId, ROUGH, ROUGH_LABEL, setRough, shortage, sortItems, upsertItem, urlsIn, type Item, type Level, type SortMode,
 } from '../model';
 import { fmtNum, Sheet, ShopSelect, UNITS, yen, type TabProps } from './common';
@@ -61,7 +61,7 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
       {notInList > 0 && (
         <div className="callout">
           <span>買い足しが必要な品目が <b>{notInList}</b> 件あります</span>
-          <button className="btn small" onClick={() => { update((d) => addShortMatchingToShopping(d, filter)); goShopping(); }}>まとめて買い物リストへ</button>
+          <button className="btn small" onClick={() => { update((d) => addShortMatchingToShopping(d, filter), '足りない物を買い物リストに入れました'); goShopping(); }}>まとめて買い物リストへ</button>
         </div>
       )}
 
@@ -95,14 +95,14 @@ export function InventoryTab({ data, update, goShopping }: TabProps & { goShoppi
                 {isRough(i) ? (
                   <div className="rough" role="radiogroup" aria-label={`${i.name}の残り具合`}>
                     {ROUGH_ORDER.map((l) => (
-                      <button key={l} role="radio" aria-checked={lv === l} className={`r-${l} ${lv === l ? 'on' : ''}`} onClick={() => update((d) => setRough(d, i.id, l))}>{ROUGH_LABEL[l]}</button>
+                      <button key={l} role="radio" aria-checked={lv === l} className={`r-${l} ${lv === l ? 'on' : ''}`} onClick={() => update((d) => setRough(d, i.id, l), `${i.name}を「${ROUGH_LABEL[l]}」にしました`)}>{ROUGH_LABEL[l]}</button>
                     ))}
                   </div>
                 ) : (
                 <div className="stepper">
-                  <button aria-label={`${i.name}を1減らす`} onClick={() => update((d) => changeQuantity(d, i.id, -1))}>−</button>
+                  <button aria-label={`${i.name}を1減らす`} onClick={() => update((d) => changeQuantity(d, i.id, -1), `${i.name}を1減らしました`)}>−</button>
                   <span className="qty">{fmtNum(i.quantity)}<small>{i.unit}</small></span>
-                  <button aria-label={`${i.name}を1増やす`} onClick={() => update((d) => changeQuantity(d, i.id, 1))}>＋</button>
+                  <button aria-label={`${i.name}を1増やす`} onClick={() => update((d) => changeQuantity(d, i.id, 1), `${i.name}を1増やしました`)}>＋</button>
                 </div>
                 )}
               </li>,
@@ -131,6 +131,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
   const [loss, setLoss] = useState<{ qty: number; note: string } | null>(null);
   const isNew = !item.id;
   const [catAuto, setCatAuto] = useState(isNew && !item.categoryId);
+  const [autoRest, setAutoRest] = useState(isNew);
   const shopName = (id?: string) => data.shops.find((s) => s.id === id)?.name;
   const last = isNew ? undefined : lastShopId(data.history, item.id);
   const price = isNew ? undefined : lastPrice(data.history, item.id);
@@ -138,7 +139,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
 
   const save = () => {
     if (!f.name.trim()) return;
-    update((d) => upsertItem(d, { ...f, id: f.id || newId(), name: f.name.trim() }));
+    update((d) => upsertItem(d, { ...f, id: f.id || newId(), name: f.name.trim() }), isNew ? `「${f.name.trim()}」を登録しました` : undefined);
     onClose();
   };
 
@@ -146,12 +147,21 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
     <Sheet title={isNew ? '品目を追加' : '品目を編集'} onClose={onClose}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="two name-row">
-          <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => { const name = e.target.value; setF({ ...f, name, ...(catAuto ? { categoryId: guessCategory(name, data) } : {}) }); }} placeholder="例: 粗塩" required /></label>
+          <label>品名<input autoFocus={isNew} value={f.name} onChange={(e) => {
+            const name = e.target.value;
+            if (!catAuto && !autoRest) { setF({ ...f, name }); return; }
+            const g = guessDefaults(name, data);
+            setF({
+              ...f, name,
+              ...(catAuto ? { categoryId: g.categoryId } : {}),
+              ...(autoRest ? { unit: g.unit ?? '個', mode: g.mode ?? 'count', quantity: g.mode === 'rough' ? ROUGH.ok : f.mode === 'rough' ? 1 : f.quantity } : {}),
+            });
+          }} placeholder="例: 粗塩" required /></label>
           <label>よみ（検索用・任意）<input value={f.reading ?? ''} onChange={(e) => setF({ ...f, reading: e.target.value || undefined })} placeholder="例: あらじお" /></label>
         </div>
         <div className="seg" role="radiogroup" aria-label="管理のしかた">
-          <button type="button" role="radio" aria-checked={!isRough(f)} className={!isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'count', quantity: isRough(f) ? 0 : f.quantity })}>数で管理</button>
-          <button type="button" role="radio" aria-checked={isRough(f)} className={isRough(f) ? 'on' : ''} onClick={() => setF({ ...f, mode: 'rough', quantity: ROUGH.ok })}>ざっくり管理</button>
+          <button type="button" role="radio" aria-checked={!isRough(f)} className={!isRough(f) ? 'on' : ''} onClick={() => { setAutoRest(false); setF({ ...f, mode: 'count', quantity: isRough(f) ? 0 : f.quantity }); }}>数で管理</button>
+          <button type="button" role="radio" aria-checked={isRough(f)} className={isRough(f) ? 'on' : ''} onClick={() => { setAutoRest(false); setF({ ...f, mode: 'rough', quantity: ROUGH.ok }); }}>ざっくり管理</button>
         </div>
         {isRough(f) ? (
           <>
@@ -167,7 +177,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
         <div className="two">
           <label>今ある数<input type="number" inputMode="decimal" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: Number(e.target.value) })} /></label>
           <label>単位
-            <input list="units" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} />
+            <input list="units" value={f.unit} onChange={(e) => { setAutoRest(false); setF({ ...f, unit: e.target.value }); }} />
             <datalist id="units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist>
           </label>
         </div>
@@ -175,7 +185,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
         </>
         )}
         <div className="field">
-          <span className="field-label">カテゴリ{catAuto && f.categoryId ? <small className="auto">（品名から自動で選びました）</small> : null}</span>
+          <span className="field-label">カテゴリ{catAuto && f.categoryId ? <small className="auto">（品名から自動）</small> : null}</span>
           <div className="chips wrap" role="radiogroup" aria-label="カテゴリ">
             {data.categories.map((c) => (
               <button type="button" key={c.id} role="radio" aria-checked={f.categoryId === c.id} className={`chip ${f.categoryId === c.id ? 'on' : ''}`}
@@ -218,7 +228,7 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
             <p className="hint">{isRough(item) ? '「なし」になり、履歴に残ります。' : '在庫から減らして、履歴に残します。'}</p>
             <div className="actions">
               <button type="button" className="btn ghost small" onClick={() => setLoss(null)}>やめる</button>
-              <button type="button" className="btn small primary" onClick={() => { update((d) => recordLoss(d, item.id, loss.qty || 1, loss.note || undefined)); onClose(); }}>記録する</button>
+              <button type="button" className="btn small primary" onClick={() => { update((d) => recordLoss(d, item.id, loss.qty || 1, loss.note || undefined), `${item.name}の「なくした・こわした」を記録しました`); onClose(); }}>記録する</button>
             </div>
           </div>
         )}
@@ -227,10 +237,10 @@ function ItemSheet({ item, tab: { data, update }, inList, onClose }: { item: Ite
             <button type="button" className="btn ghost" onClick={() => setLoss({ qty: 1, note: '' })}>なくした・こわした</button>
           )}
           {!isNew && (
-            <button type="button" className="btn danger ghost" onClick={() => { if (confirm(`「${item.name}」を削除しますか？`)) { update((d) => deleteItem(d, item.id)); onClose(); } }}>削除</button>
+            <button type="button" className="btn danger ghost" onClick={() => { update((d) => deleteItem(d, item.id), `「${item.name}」を削除しました`); onClose(); }}>削除</button>
           )}
           {!isNew && !inList && (
-            <button type="button" className="btn ghost" onClick={() => { update((d) => addToShopping(d, item.id)); onClose(); }}>買い物リストへ</button>
+            <button type="button" className="btn ghost" onClick={() => { update((d) => addToShopping(d, item.id), `${item.name}を買い物リストに入れました`); onClose(); }}>買い物リストへ</button>
           )}
           <button type="submit" className="btn primary">保存</button>
         </div>

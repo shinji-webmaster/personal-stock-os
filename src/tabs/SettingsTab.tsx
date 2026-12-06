@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { addCategory, addShop, addTag, emptyData, parseData, removeCategory, removeShop, removeTag, type StockData } from '../model';
-import { downloadJson } from '../storage';
+import { addCategory, addShop, addTag, emptyData, parseData, removeCategory, removeShop, removeTag, undoChange, type StockData } from '../model';
+import { downloadJson, listBackups } from '../storage';
 import type { TabProps } from './common';
 import type { SyncApi } from '../useStock';
 import { DriveCard } from './DriveCard';
@@ -79,6 +79,23 @@ export function SettingsTab({ data, update, replace, sync }: TabProps & { replac
           <input ref={file} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importJson(f); e.target.value = ''; }} />
         </div>
         {msg && <p className="hint">{msg}</p>}
+        <details className="more">
+          <summary>自動の控えから戻す</summary>
+          <p className="hint">この端末に毎日1回、自動で控えを残しています（7日分）。戻すと、その日の状態に戻ります。家族と共有中でも、戻した内容が全員に反映されます。</p>
+          {listBackups().length === 0 ? <p className="hint">まだ控えはありません。</p> : (
+            <ul className="simple">
+              {listBackups().map((b) => (
+                <li key={b.at}>{new Date(b.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} の状態（{b.items}品目）
+                  <span className="right"><button className="btn small" onClick={() => {
+                    if (confirm('この日の状態に戻しますか？（あとで「取り消す」もできます）')) {
+                      update((cur) => undoChange(b.data(), cur, cur), '控えの状態に戻しました');
+                    }
+                  }}>戻す</button></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
         <button className="btn danger ghost" onClick={() => { if (confirm('すべてのデータを消して初期状態に戻しますか？')) replace(emptyData()); }}>すべて消去</button>
       </div>
     </section>

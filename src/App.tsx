@@ -1,17 +1,30 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useStock } from './useStock';
 import { InventoryTab } from './tabs/InventoryTab';
 import { ShoppingTab } from './tabs/ShoppingTab';
 import { HistoryTab } from './tabs/HistoryTab';
 import { SettingsTab } from './tabs/SettingsTab';
-import { level } from './model';
+import { level, undoChange, type StockData } from './model';
+import type { Update } from './tabs/common';
 import { HomeTab } from './tabs/HomeTab';
 import { Onboarding } from './Onboarding';
 
 type Tab = 'home' | 'inventory' | 'shopping' | 'history' | 'settings';
 
 export default function App() {
-  const { data, update, ready, replace, sync } = useStock();
+  const { data, update: rawUpdate, ready, replace, sync } = useStock();
+  const [undo, setUndo] = useState<{ label: string; before: StockData; after: StockData; key: number } | null>(null);
+  const update: Update = useCallback((fn, label) => {
+    let before: StockData | undefined;
+    let after: StockData | undefined;
+    rawUpdate((d) => { before = d; after = fn(d); return after; });
+    if (label && before && after && before !== after) setUndo({ label, before, after, key: Date.now() });
+  }, [rawUpdate]);
+  useEffect(() => {
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
   const [tab, setTab] = useState<Tab>('home');
   const shortCount = data.items.filter((i) => level(i) !== 'ok').length;
 
@@ -40,6 +53,15 @@ export default function App() {
         ))}
       </nav>
       <main className="content">
+        {sync.status === 'error' && (
+          <div className="callout">
+            <span>ドライブに保存できていません。変更はこの端末に残っています。</span>
+            <button className="btn small" onClick={() => void sync.now()}>もう一度</button>
+          </div>
+        )}
+        {sync.status !== 'off' && sync.status !== 'error' && sync.status !== 'needLogin' && (
+          <div className={`sync-pill ${sync.status}`} role="status">{sync.status === 'syncing' ? '保存中…' : !navigator.onLine ? 'オフライン（つながったら保存）' : '✓ ドライブと同期済み'}</div>
+        )}
         {sync.status === 'needLogin' && (
           <div className="callout info">
             <span>家族と共有中のデータを同期するには、もう一度ログインしてください。</span>
@@ -60,6 +82,12 @@ export default function App() {
           <SettingsTab data={data} update={update} replace={replace} sync={sync} />
         )}
       </main>
+      {undo && (
+        <div className="snackbar" role="status" key={undo.key}>
+          <span>✓ {undo.label}</span>
+          <button onClick={() => { const u = undo; setUndo(null); rawUpdate((d) => undoChange(u.before, u.after, d)); }}>取り消す</button>
+        </div>
+      )}
     </div>
   );
 }

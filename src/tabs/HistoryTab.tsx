@@ -87,7 +87,7 @@ function HistorySheet({ h, tab: { data, update }, unit, onClose }: { h: HistoryE
             <span>この履歴を削除します。{affectsStock ? `在庫の数も ${sign > 0 ? '−' : '＋'}${fmtNum(Math.abs(h.change))}${unit} 戻ります。` : ''}</span>
             <span className="actions">
               <button type="button" className="btn small ghost" onClick={() => setConfirmDel(false)}>やめる</button>
-              <button type="button" className="btn small danger" onClick={() => { update((d) => deleteHistory(d, h.id)); onClose(); }}>削除する</button>
+              <button type="button" className="btn small danger" onClick={() => { update((d) => deleteHistory(d, h.id), '履歴を削除しました'); onClose(); }}>削除する</button>
             </span>
           </div>
         ) : (

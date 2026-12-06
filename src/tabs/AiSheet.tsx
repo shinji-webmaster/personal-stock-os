@@ -4,7 +4,7 @@ import {
   type AiKind, type AiResult, type SetupDecision,
 } from '../ai';
 import type { StockData, StockDecision } from '../model';
-import { fmtNum, Sheet, yen } from './common';
+import { fmtNum, Sheet, yen, type Update } from './common';
 
 const TITLE: Record<AiKind, string> = { setup: 'AIで在庫をまとめて登録', receipt: 'AIでレシートを読む' };
 const GUIDE: Record<AiKind, string> = {
@@ -34,7 +34,7 @@ const APPS = [
 ];
 
 export function AiSheet({ data, update, initial, onClose, onDone }: {
-  data: StockData; update: (fn: (d: StockData) => StockData) => void; initial?: AiKind; onClose: () => void; onDone?: (k: AiKind) => void;
+  data: StockData; update: Update; initial?: AiKind; onClose: () => void; onDone?: (k: AiKind) => void;
 }) {
   const [kind, setKind] = useState<AiKind>(initial ?? 'receipt');
   const [copied, setCopied] = useState(false);
@@ -60,8 +60,8 @@ export function AiSheet({ data, update, initial, onClose, onDone }: {
 
   const apply = () => {
     if (!result) return;
-    if (result.type === 'setup') update((d) => applySetup(d, result.items, setupDec));
-    else update((d) => applyReceipt(d, result, receiptDec));
+    if (result.type === 'setup') update((d) => applySetup(d, result.items, setupDec), 'AIの結果を在庫に登録しました');
+    else update((d) => applyReceipt(d, result, receiptDec), 'レシートを在庫と履歴に反映しました');
     onDone?.(result.type);
     onClose();
   };
